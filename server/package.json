@@ -1,0 +1,17 @@
+{
+  "name": "vision-server",
+  "version": "1.0.0",
+  "description": "Backend API for Vision (BriefReady) — schema validation, Gemini structured extraction, exact quote verification, and domain gap rules.",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "test": "node --test tests"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2"
+  }
+}
