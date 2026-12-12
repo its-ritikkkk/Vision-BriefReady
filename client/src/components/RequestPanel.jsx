@@ -38,6 +38,7 @@ export default function RequestPanel({
   error,
 }) {
   const [isEditingSource, setIsEditingSource] = useState(!analysis);
+  const isShowingEditor = !analysis || isEditingSource;
 
   // Sync editing mode when analysis is reset
   React.useEffect(() => {
@@ -79,7 +80,7 @@ export default function RequestPanel({
       </div>
 
       {/* Three sample request pills (Slide 7) */}
-      {isEditingSource && (
+      {isShowingEditor && (
         <div className="flex flex-col gap-2">
           <span className="text-xs font-medium text-[#4A5D62]">
             Try a sample request or paste your own message:
@@ -106,7 +107,7 @@ export default function RequestPanel({
         </div>
       )}
 
-      {isEditingSource ? (
+      {isShowingEditor ? (
         <div className="flex flex-col gap-3">
           <textarea
             value={requestText}
