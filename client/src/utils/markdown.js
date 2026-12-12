@@ -1,4 +1,4 @@
-export function formatQuestionsForClient(questions) {
+export function formatQuestionsForClient(questions, format = 'email') {
   if (!questions?.length) return '';
 
   const groups = {
@@ -9,6 +9,18 @@ export function formatQuestionsForClient(questions) {
 
   for (const q of questions) {
     (groups[q.priority] || groups.important).push(q.question);
+  }
+
+  if (format === 'chat') {
+    const chatLines = ['Quick clarifications before we finalize scope & timeline:', ''];
+    let idx = 1;
+    for (const list of [groups.blocker, groups.important, groups.polish]) {
+      for (const q of list) {
+        chatLines.push(`${idx}) ${q}`);
+        idx += 1;
+      }
+    }
+    return chatLines.join('\n');
   }
 
   const lines = [

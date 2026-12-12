@@ -599,23 +599,28 @@ export function verifyAndEnrichAnalysis(sourceText, rawExtraction, engineLabel =
     }
   };
 
-  // Conflict questions always first as blockers
-  for (const conflict of conflicts) {
-    addQuestion({
-      priority: 'blocker',
-      dimension: conflict.dimension,
-      question: conflict.question,
-      reason: conflict.detail,
-    });
-  }
-
-  // AI-suggested questions (filtered so we don't ask about explicitly negated features)
+  // AI-suggested questions first (filtered so we don't ask about explicitly negated features)
   for (const q of sanitized.questions) {
     const asksAboutNegated = negations.some((n) =>
       q.question.toLowerCase().includes(n.target)
     );
     if (!asksAboutNegated) {
       addQuestion(q);
+    }
+  }
+
+  // Conflict questions as blockers, unless AI already provided a blocker question for that dimension
+  for (const conflict of conflicts) {
+    const alreadyCoveredByBlocker = questionList.some(
+      (q) => q.dimension === conflict.dimension && q.priority === 'blocker'
+    );
+    if (!alreadyCoveredByBlocker) {
+      addQuestion({
+        priority: 'blocker',
+        dimension: conflict.dimension,
+        question: conflict.question,
+        reason: conflict.detail,
+      });
     }
   }
 

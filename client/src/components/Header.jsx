@@ -1,103 +1,108 @@
 import React from 'react';
-import { RotateCcw, ShieldCheck } from 'lucide-react';
+import { Home, RotateCcw, ShieldCheck } from 'lucide-react';
+import VisionEyeMark from './VisionEyeMark.jsx';
 
 const WORKFLOW_STEPS = [
-  { id: 'paste', label: '1. Paste' },
-  { id: 'analyze', label: '2. Analyze' },
-  { id: 'review', label: '3. Review' },
-  { id: 'clarify', label: '4. Clarify' },
-  { id: 'export', label: '5. Export' },
+  { id: 'paste', label: '1. Paste', targetTab: null },
+  { id: 'analyze', label: '2. Analyze', targetTab: null },
+  { id: 'review', label: '3. Review', targetTab: 'audit' },
+  { id: 'clarify', label: '4. Clarify', targetTab: 'questions' },
+  { id: 'export', label: '5. Export', targetTab: 'questions' },
 ];
 
-export default function Header({ currentStep, hasAnalysis, onReset }) {
+export default function Header({
+  currentStep,
+  hasAnalysis,
+  onReset,
+  onBackHome,
+  onSelectWorkflowTab,
+}) {
   const activeIdx = WORKFLOW_STEPS.findIndex((s) => s.id === currentStep);
 
   return (
-    <header className="bg-[#0F2C33] text-[#F7F6F2] border-b border-[#1E434C] no-print">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+    <header className="bg-white/95 backdrop-blur-md border-b border-[#E2E8F0] shadow-2xs sticky top-0 z-20 no-print">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex items-center gap-3.5">
-          {/* Stylized Eye Mark inspired by Vision deck cover */}
-          <svg
-            width="42"
-            height="28"
-            viewBox="0 0 64 40"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-            aria-hidden="true"
-            className="shrink-0"
+          <button
+            type="button"
+            onClick={onBackHome}
+            className="flex items-center gap-3 text-left group cursor-pointer"
+            title="Return to Vision overview"
           >
-            <path
-              d="M16 7C25 2 39 2 48 7"
-              stroke="#E5A952"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-            />
-            <path
-              d="M4 20C13 9 23 5 32 5C41 5 51 9 60 20C51 31 41 35 32 35C23 35 13 31 4 20Z"
-              fill="#F7F6F2"
-            />
-            <circle cx="32" cy="20" r="10.5" fill="#467C82" />
-            <circle cx="32" cy="20" r="5" fill="#0F2C33" />
-            <circle cx="36" cy="16" r="2.2" fill="#F7F6F2" />
-            <path
-              d="M18 33C28 38 42 36 52 28"
-              stroke="#E5A952"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-            />
-          </svg>
-
-          <div>
-            <div className="flex items-baseline gap-2.5">
-              <h1 className="font-display text-2xl font-bold tracking-tight text-white">
-                Vision
-              </h1>
-              <span className="text-xs font-medium uppercase tracking-widest text-[#E5A952]">
-                BriefReady
-              </span>
+            <div className="p-1.5 rounded-xl bg-[#0B1F3A] group-hover:bg-[#163B6B] transition-colors">
+              <VisionEyeMark size={34} />
             </div>
-            <p className="text-xs text-[#B9CFD4]">
-              Know what to build. Know what to ask.
-            </p>
-          </div>
+            <div>
+              <div className="flex items-baseline gap-2">
+                <h1 className="font-display text-2xl font-bold tracking-tight text-[#0B1F3A] group-hover:text-[#2563EB] transition-colors">
+                  Vision
+                </h1>
+                <span className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#2563EB]">
+                  BriefReady
+                </span>
+              </div>
+              <p className="text-xs text-[#64748B]">
+                Know what to build. Know what to ask.
+              </p>
+            </div>
+          </button>
         </div>
 
-        {/* 5-step product workflow (Slide 5) */}
-        <nav aria-label="Product workflow" className="flex flex-wrap items-center gap-1.5">
+        {/* Interactive 5-step product workflow */}
+        <nav
+          aria-label="Product workflow"
+          className="flex flex-wrap items-center gap-1 bg-[#F1F5F9] p-1 rounded-full border border-[#E2E8F0] self-start lg:self-auto"
+        >
           {WORKFLOW_STEPS.map((step, idx) => {
             const isActive = idx === activeIdx;
             const isCompleted = idx < activeIdx;
+            const canClick = hasAnalysis && step.targetTab;
+
             return (
-              <span
+              <button
                 key={step.id}
-                className={`px-2.5 py-1 rounded-full text-xs font-medium transition-colors ${
+                type="button"
+                disabled={!canClick}
+                onClick={() => canClick && onSelectWorkflowTab(step.targetTab)}
+                className={`px-3 py-1 rounded-full text-xs font-medium transition-all ${
+                  canClick ? 'cursor-pointer' : 'cursor-default'
+                } ${
                   isActive
-                    ? 'bg-[#E5A952] text-[#0F2C33] font-semibold'
+                    ? 'bg-[#2563EB] text-white font-semibold shadow-xs'
                     : isCompleted
-                      ? 'bg-[#1D4752] text-[#E6EEF0]'
-                      : 'bg-[#163841] text-[#8FAEB6]'
+                      ? 'bg-[#DBEAFE] text-[#1E40AF] hover:bg-[#BFDBFE]'
+                      : 'text-[#64748B]'
                 }`}
               >
                 {step.label}
-              </span>
+              </button>
             );
           })}
         </nav>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           <span
-            className="inline-flex items-center gap-1.5 text-xs text-[#B9CFD4]"
+            className="inline-flex items-center gap-1.5 text-xs text-[#475569] bg-[#F8FAFC] px-2.5 py-1.5 rounded-lg border border-[#E2E8F0]"
             title="No accounts or backend database store your client messages. Drafts persist only in your browser."
           >
-            <ShieldCheck className="w-3.5 h-3.5 text-[#E5A952]" />
+            <ShieldCheck className="w-3.5 h-3.5 text-[#2563EB]" />
             Local draft · No DB
           </span>
+
+          <button
+            type="button"
+            onClick={onBackHome}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white hover:bg-[#F8FAFC] text-[#0F172A] border border-[#CBD5E1] transition-colors cursor-pointer"
+          >
+            <Home className="w-3.5 h-3.5 text-[#2563EB]" />
+            Overview
+          </button>
 
           {hasAnalysis && (
             <button
               type="button"
               onClick={onReset}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[#193F48] hover:bg-[#22515C] text-[#F7F6F2] border border-[#2C616E] transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#2563EB] hover:bg-[#1D4ED8] text-white shadow-xs transition-colors cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               New Request
@@ -108,4 +113,3 @@ export default function Header({ currentStep, hasAnalysis, onReset }) {
     </header>
   );
 }
-

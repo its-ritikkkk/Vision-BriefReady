@@ -135,5 +135,29 @@ describe('Conflicting requirements detection (Slide 10)', () => {
     assert.ok(result.items.some((i) => i.status === 'unclear' && /conflicting/i.test(i.title)));
     assert.ok(result.questions.some((q) => q.priority === 'blocker'));
   });
+
+  it('does not duplicate a scope conflict question when AI already supplies a blocker for that dimension', () => {
+    const source = 'Need a single-page website with 4 pages (Home, Services, Doctors, Contact).';
+    const aiExtraction = {
+      summary: 'Website request with conflicting layout.',
+      items: [],
+      questions: [
+        {
+          priority: 'blocker',
+          dimension: 'scope',
+          question:
+            'Should the site be a single-page scrolling website or a multi-page website with 4 distinct pages (Home, Services, Doctors, Contact)?',
+          reason: 'Conflicting layout cues.',
+        },
+      ],
+    };
+
+    const result = verifyAndEnrichAnalysis(source, aiExtraction, 'test-ai');
+    const scopeBlockers = result.questions.filter(
+      (q) => q.dimension === 'scope' && q.priority === 'blocker'
+    );
+    assert.equal(scopeBlockers.length, 1);
+    assert.match(scopeBlockers[0].question, /Home, Services, Doctors, Contact/);
+  });
 });
 

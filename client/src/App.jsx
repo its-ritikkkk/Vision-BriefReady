@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import Header from './components/Header.jsx';
+import LandingPage from './components/LandingPage.jsx';
 import RequestPanel from './components/RequestPanel.jsx';
 import AuditPanel from './components/AuditPanel.jsx';
+import PrintSummary from './components/PrintSummary.jsx';
 import { analyzeProjectRequest } from './utils/api.js';
 import { SAMPLE_REQUESTS } from './data/samples.js';
 
@@ -20,6 +22,8 @@ function loadSavedDraft() {
 export default function App() {
   const saved = React.useMemo(() => loadSavedDraft(), []);
 
+  // Show Landing Page first unless returning directly with an active analysis or user enters workspace
+  const [showLanding, setShowLanding] = useState(true);
   const [requestText, setRequestText] = useState(
     saved?.requestText ?? SAMPLE_REQUESTS[0].text
   );
@@ -94,6 +98,12 @@ export default function App() {
     setActiveTab('audit');
   };
 
+  const handleTrySampleFromLanding = (sampleText) => {
+    setRequestText(sampleText);
+    handleReset();
+    setShowLanding(false);
+  };
+
   const handleToggleApproveItem = (item) => {
     const alreadyApproved = approvedIds.includes(item.id);
 
@@ -150,15 +160,27 @@ export default function App() {
     setChecklist((prev) => prev.filter((item) => item.id !== id));
   };
 
+  if (showLanding) {
+    return (
+      <LandingPage
+        hasSavedDraft={Boolean(analysis)}
+        onEnterWorkspace={() => setShowLanding(false)}
+        onTrySample={handleTrySampleFromLanding}
+      />
+    );
+  }
+
   return (
-    <div className="min-h-screen flex flex-col bg-[#F7F6F2]">
+    <div className="min-h-screen flex flex-col bg-[#F8FAFC]">
       <Header
         currentStep={currentStep}
         hasAnalysis={Boolean(analysis)}
         onReset={handleReset}
+        onBackHome={() => setShowLanding(true)}
+        onSelectWorkflowTab={setActiveTab}
       />
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 no-print">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <div className="lg:col-span-5 lg:sticky lg:top-6">
             <RequestPanel
@@ -195,10 +217,13 @@ export default function App() {
         </div>
       </main>
 
-      <footer className="border-t border-[#E2E8EA] bg-white/60 py-3 px-4 sm:px-6 text-xs text-[#4A5D62] no-print">
+      <PrintSummary analysis={analysis} brief={brief} checklist={checklist} />
+
+      <footer className="border-t border-[#E2E8F0] bg-white py-3 px-4 sm:px-6 text-xs text-[#64748B] no-print">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
           <span>
-            <strong>Vision</strong> · Team NOT SOMEONE IMPORTANT · IIT (ISM) Dhanbad
+            <strong className="text-[#0F172A]">Vision · BriefReady</strong> · Team NOT SOMEONE
+            IMPORTANT · IIT (ISM) Dhanbad
           </span>
           <span>
             No automatic client messages. Missing details stay “To be confirmed” until reviewed.
@@ -208,4 +233,3 @@ export default function App() {
     </div>
   );
 }
-
