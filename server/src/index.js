@@ -1,9 +1,12 @@
-import 'dotenv/config';
+import dotenv from 'dotenv';
 import express from 'express';
 import cors from 'cors';
+import { fileURLToPath } from 'node:url';
 import { validateAnalyzeInput } from './schema.js';
 import { extractWithGemini } from './gemini.js';
 import { runDeterministicExtraction, verifyAndEnrichAnalysis } from './verifier.js';
+
+dotenv.config({ path: fileURLToPath(new URL('../.env', import.meta.url)) });
 
 function createRateLimiter({ windowMs = 60_000, maxRequests = 30 } = {}) {
   const hits = new Map();
