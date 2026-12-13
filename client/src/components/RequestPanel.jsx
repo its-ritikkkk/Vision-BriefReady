@@ -126,7 +126,7 @@ export default function RequestPanel({
         </div>
       )}
 
-      {isEditingSource ? (
+      {isEditingSource || !analysis ? (
         <div className="flex flex-col gap-3">
           <div className="relative">
             <textarea
