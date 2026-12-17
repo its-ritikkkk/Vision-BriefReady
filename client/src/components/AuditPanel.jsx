@@ -1,13 +1,18 @@
 import React, { useState } from 'react';
 import {
   AlertTriangle,
+  BookOpen,
   Check,
   CheckCircle2,
   ClipboardCopy,
+  Clock,
   Copy,
   Download,
   FileCheck,
+  GitBranch,
   HelpCircle,
+  History,
+  Link2,
   ListChecks,
   MessageSquareQuote,
   Plus,
@@ -17,6 +22,12 @@ import {
 } from 'lucide-react';
 import { DIMENSION_LABELS } from '../data/samples.js';
 import { formatBriefAsMarkdown, formatQuestionsForClient } from '../utils/markdown.js';
+import {
+  deriveSuggestedAcceptanceChecklist,
+  recomputePendingQuestionsClient,
+} from '../utils/syncAnalysis.js';
+import ClarificationsPanel from './ClarificationsPanel.jsx';
+import DocumentationPanel from './DocumentationPanel.jsx';
 
 const BRIEF_FIELDS = [
   { key: 'projectSummary', label: 'Project Summary', rows: 2, wide: true },
@@ -29,7 +40,33 @@ const BRIEF_FIELDS = [
   { key: 'definitionOfDone', label: 'Definition of Done', rows: 1, wide: true },
 ];
 
+const CHANGE_BADGE_STYLES = {
+  new: 'bg-[#EFF6FF] text-[#1D4ED8]',
+  modified: 'bg-[#EEF2FF] text-[#4338CA]',
+  contradictory: 'bg-[#FEF2F2] text-[#B91C1C]',
+  deferred: 'bg-[#FFFBEB] text-[#B45309]',
+  cancelled: 'bg-[#F1F5F9] text-[#475569]',
+  superseded: 'bg-[#F1F5F9] text-[#475569]',
+};
+
+const TIMELINE_CATEGORY_STYLES = {
+  initial: 'bg-[#EFF6FF] text-[#1D4ED8] border-[#BFDBFE]',
+  addition: 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]',
+  modification: 'bg-[#EEF2FF] text-[#4338CA] border-[#C7D2FE]',
+  deferral: 'bg-[#FFFBEB] text-[#B45309] border-[#FDE68A]',
+  cancellation: 'bg-[#F1F5F9] text-[#475569] border-[#CBD5E1]',
+  contradiction: 'bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]',
+  clarification: 'bg-[#EFF6FF] text-[#1E40AF] border-[#BFDBFE]',
+};
+
 function StatusBadge({ status, approved }) {
+  if (status === 'clarified') {
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold uppercase tracking-wide bg-[#DBEAFE] text-[#1E40AF]">
+        Clarified
+      </span>
+    );
+  }
   if (approved) {
     return (
       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold uppercase tracking-wide bg-[#ECFDF5] text-[#047857]">
@@ -86,17 +123,37 @@ export default function AuditPanel({
   onTabChange,
   selectedItemId,
   onSelectItem,
+  onSelectEvidence,
   approvedIds,
   onToggleApproveItem,
   brief,
   onChangeBriefField,
   checklist,
   onToggleChecklist,
+  onChangeChecklistStatus,
   onUpdateChecklistText,
   onAddChecklistItem,
   onRemoveChecklistItem,
   reviewApproved,
   onToggleReviewApproved,
+  clarificationState,
+  onGenerateDraftQuestions,
+  onCreateClarificationSession,
+  onRefreshClarificationDashboard,
+  onReviewClarificationResponse,
+  onRequestFollowUpClarification,
+  onExpireClarificationSession,
+  docState,
+  onGenerateBrief,
+  onExportPdf,
+  onExportMarkdown,
+  onViewVersion,
+  onCompareVersions,
+  onRestoreVersion,
+  onUpdateDeliverable,
+  onAddDeliverable,
+  onUpdateAcceptance,
+  onAddAcceptance,
 }) {
   const [dimensionFilter, setDimensionFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -114,20 +171,20 @@ export default function AuditPanel({
           A brief should never invent a commitment.
         </h2>
         <p className="text-sm text-[#475569] max-w-md mb-7 leading-relaxed">
-          Paste a client message on the left or pick one of the three sample requests to separate
-          confirmed requirements from unclear wording and missing decisions.
+          Paste a single request or switch to <strong>Conversation Thread</strong> to analyze
+          multiple chronological client messages with full requirement evolution and source evidence.
         </p>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 text-left max-w-xl w-full">
           <div className="p-4 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0]">
             <div className="text-xs font-bold text-[#2563EB] mb-1">01 Evidence</div>
             <div className="text-xs text-[#475569] leading-relaxed">
-              Every confirmed or unclear item cites an exact verbatim quote.
+              Every confirmed or unclear item cites an exact quote and source message ID.
             </div>
           </div>
           <div className="p-4 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0]">
-            <div className="text-xs font-bold text-[#2563EB] mb-1">02 Gaps</div>
+            <div className="text-xs font-bold text-[#2563EB] mb-1">02 Evolution</div>
             <div className="text-xs text-[#475569] leading-relaxed">
-              Rules check 6 dimensions for missing or conflicting decisions.
+              Tracks additions, modifications, contradictions, and postponed features.
             </div>
           </div>
           <div className="p-4 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0]">
@@ -159,13 +216,26 @@ export default function AuditPanel({
     setNewChecklistText('');
   };
 
+  const activeAcceptanceChecklist =
+    docState?.workspace?.currentBrief?.acceptanceChecklist?.length > 0
+      ? docState.workspace.currentBrief.acceptanceChecklist
+      : deriveSuggestedAcceptanceChecklist(analysis?.items || [], approvedIds);
+
   const handleDownloadMarkdown = () => {
     const md = formatBriefAsMarkdown({
       originalRequest: analysis.originalRequest,
+      isConversation: analysis.isConversation,
+      messages: analysis.messages,
       brief,
       checklist,
+      acceptanceChecklist: activeAcceptanceChecklist,
+      docWorkspace: docState?.workspace,
       items: analysis.items,
-      questions: analysis.questions,
+      approvedIds,
+      contradictions: analysis.contradictions,
+      supersededRequirements: analysis.supersededRequirements,
+      timeline: analysis.timeline,
+      questions: liveQuestions,
     });
     const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -176,26 +246,40 @@ export default function AuditPanel({
     URL.revokeObjectURL(url);
   };
 
-  const statusOrder = { confirmed: 0, unclear: 1, missing: 2 };
+  const isSupersededLike = (item) =>
+    item.changeType === 'superseded' ||
+    item.changeType === 'deferred' ||
+    item.changeType === 'cancelled';
+
+  const statusOrder = { confirmed: 0, clarified: 1, unclear: 2, missing: 3 };
   const filteredItems = analysis.items
     .filter((item) => dimensionFilter === 'all' || item.dimension === dimensionFilter)
     .filter((item) => {
       if (statusFilter === 'all') return true;
+      if (statusFilter === 'new') return item.changeType === 'new';
+      if (statusFilter === 'modified') return item.changeType === 'modified';
+      if (statusFilter === 'contradictory') return item.changeType === 'contradictory';
+      if (statusFilter === 'superseded') return isSupersededLike(item);
+      if (statusFilter === 'clarified') return item.status === 'clarified';
       const effectiveStatus = approvedIds.includes(item.id) ? 'confirmed' : item.status;
       return effectiveStatus === statusFilter;
     })
     .slice()
-    .sort((a, b) => statusOrder[a.status] - statusOrder[b.status]);
+    .sort((a, b) => (statusOrder[a.status] ?? 2) - (statusOrder[b.status] ?? 2));
+
+  const { questions: liveQuestions, counts: syncedCounts } = recomputePendingQuestionsClient({
+    items: analysis.items || [],
+    questions: analysis.questions || [],
+    approvedIds,
+    negations: analysis.negations || [],
+  });
 
   const counts = {
-    confirmed: analysis.items.filter(
-      (i) => i.status === 'confirmed' || approvedIds.includes(i.id)
-    ).length,
-    unclear: analysis.items.filter(
-      (i) => i.status === 'unclear' && !approvedIds.includes(i.id)
-    ).length,
-    missing: analysis.items.filter((i) => i.status === 'missing').length,
+    ...syncedCounts,
+    newItems: analysis.items.filter((i) => i.changeType === 'new').length,
   };
+
+  const awaitingApprovalCount = clarificationState?.dashboard?.stats?.awaitingApproval || 0;
 
   const unresolvedFieldCount = BRIEF_FIELDS.filter(
     (f) => (brief[f.key] || '').trim().toLowerCase() === 'to be confirmed'
@@ -208,20 +292,40 @@ export default function AuditPanel({
     setStatusFilter((prev) => (prev === target ? 'all' : target));
   };
 
+  const tabs = [
+    { id: 'audit', label: 'Requirement Audit', icon: ListChecks },
+    ...(analysis.isConversation
+      ? [{ id: 'timeline', label: 'Timeline & Evolution', icon: History }]
+      : []),
+    { id: 'brief', label: 'Brief & Checklist', icon: FileCheck },
+    {
+      id: 'clarifications',
+      label:
+        awaitingApprovalCount > 0
+          ? `Client Clarifications (${awaitingApprovalCount})`
+          : 'Client Clarifications',
+      icon: Link2,
+    },
+    {
+      id: 'documentation',
+      label: docState?.workspace?.versions?.length
+        ? `Project Documentation (v${docState.workspace.versions[0].versionNumber})`
+        : 'Project Documentation',
+      icon: BookOpen,
+    },
+    {
+      id: 'questions',
+      label: `Questions (${liveQuestions.length})`,
+      icon: MessageSquareQuote,
+    },
+  ];
+
   return (
     <section className="bg-white border border-[#E2E8F0] rounded-2xl shadow-sm flex flex-col animate-fade-up no-print">
       {/* Tab Navigation & Interactive Status Summary Bar */}
       <div className="border-b border-[#E2E8F0] px-5 pt-4 pb-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-1.5 bg-[#F1F5F9] p-1 rounded-xl border border-[#E2E8F0]">
-          {[
-            { id: 'audit', label: 'Requirement Audit', icon: ListChecks },
-            { id: 'brief', label: 'Brief & Checklist', icon: FileCheck },
-            {
-              id: 'questions',
-              label: `Questions (${analysis.questions.length})`,
-              icon: MessageSquareQuote,
-            },
-          ].map((tab) => {
+          {tabs.map((tab) => {
             const active = activeTab === tab.id;
             const Icon = tab.icon;
             return (
@@ -242,7 +346,6 @@ export default function AuditPanel({
           })}
         </div>
 
-        {/* Clickable summary pills filter the audit tab */}
         <div className="flex items-center gap-1.5 text-xs">
           <button
             type="button"
@@ -286,13 +389,65 @@ export default function AuditPanel({
       {/* Tab 1: Requirement Audit */}
       {activeTab === 'audit' && (
         <div className="p-5 flex flex-col gap-4">
+          {/* Consolidated Project Summary for Multi-Message Conversations */}
+          {analysis.isConversation && (
+            <div className="rounded-xl bg-[#EFF6FF] border border-[#BFDBFE] p-4 flex flex-col gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#1E40AF]">
+                  Consolidated Summary ({analysis.messages?.length || 1} messages)
+                </span>
+                <div className="flex flex-wrap gap-1.5 text-[11px]">
+                  {counts.newItems > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => toggleStatusFilter('new')}
+                      className="px-2 py-0.5 rounded-md bg-white border border-[#BFDBFE] text-[#1D4ED8] font-semibold cursor-pointer"
+                    >
+                      {counts.newItems} New
+                    </button>
+                  )}
+                  {counts.modified > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => toggleStatusFilter('modified')}
+                      className="px-2 py-0.5 rounded-md bg-white border border-[#C7D2FE] text-[#4338CA] font-semibold cursor-pointer"
+                    >
+                      {counts.modified} Modified
+                    </button>
+                  )}
+                  {counts.contradictory > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => toggleStatusFilter('contradictory')}
+                      className="px-2 py-0.5 rounded-md bg-[#FEF2F2] border border-[#FECACA] text-[#B91C1C] font-semibold cursor-pointer"
+                    >
+                      {counts.contradictory} Conflict
+                    </button>
+                  )}
+                  {counts.superseded > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => toggleStatusFilter('superseded')}
+                      className="px-2 py-0.5 rounded-md bg-white border border-[#CBD5E1] text-[#475569] font-semibold cursor-pointer"
+                    >
+                      {counts.superseded} Deferred / Cancelled
+                    </button>
+                  )}
+                </div>
+              </div>
+              <p className="text-sm font-medium text-[#0F172A]">
+                {analysis.projectSummary || brief.projectSummary}
+              </p>
+            </div>
+          )}
+
           {analysis.metadata?.rejectedQuotesCount > 0 && (
             <div className="flex items-start gap-2.5 rounded-xl bg-[#FFFBEB] border border-[#FDE68A] p-3.5 text-xs text-[#92400E]">
               <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
               <span>
                 <strong>Exact quote check:</strong> Rejected{' '}
                 {analysis.metadata.rejectedQuotesCount} unverified quote(s) not found verbatim in
-                the client message and kept them out of confirmed requirements.
+                the referenced client message and kept them out of confirmed requirements.
               </span>
             </div>
           )}
@@ -333,7 +488,7 @@ export default function AuditPanel({
                 onClick={() => setStatusFilter('all')}
                 className="text-xs font-semibold text-[#2563EB] hover:underline cursor-pointer"
               >
-                Clear status filter
+                Clear status filter ({statusFilter})
               </button>
             )}
           </div>
@@ -348,13 +503,33 @@ export default function AuditPanel({
               {filteredItems.map((item) => {
                 const isSelected = item.id === selectedItemId;
                 const isApproved = approvedIds.includes(item.id);
+                const showChangeBadge =
+                  item.changeType &&
+                  item.changeType !== item.status &&
+                  item.changeType !== 'missing' &&
+                  item.changeType !== 'unclear';
 
                 const accentBorder =
-                  isApproved || item.status === 'confirmed'
-                    ? 'border-l-4 border-l-[#059669]'
-                    : item.status === 'unclear'
-                      ? 'border-l-4 border-l-[#D97706]'
-                      : 'border-l-4 border-l-[#DC2626]';
+                  item.status === 'clarified'
+                    ? 'border-l-4 border-l-[#2563EB]'
+                    : isApproved || item.status === 'confirmed'
+                      ? 'border-l-4 border-l-[#059669]'
+                      : item.changeType === 'contradictory' || item.status === 'missing'
+                        ? 'border-l-4 border-l-[#DC2626]'
+                        : 'border-l-4 border-l-[#D97706]';
+
+                const evidenceList =
+                  Array.isArray(item.evidence) && item.evidence.length > 0
+                    ? item.evidence
+                    : item.quote
+                      ? [
+                          {
+                            messageId: item.sourceMessageId || 'MSG-001',
+                            quote: item.quote,
+                            quoteSpan: item.quoteSpan,
+                          },
+                        ]
+                      : [];
 
                 return (
                   <div
@@ -375,19 +550,32 @@ export default function AuditPanel({
                     }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[11px] font-mono font-bold text-[#64748B]">
+                          {item.id}
+                        </span>
                         <StatusBadge status={item.status} approved={isApproved} />
+                        {showChangeBadge && (
+                          <span
+                            className={`px-2 py-0.5 rounded-md text-[11px] font-bold uppercase tracking-wide ${
+                              CHANGE_BADGE_STYLES[item.changeType] ||
+                              'bg-[#EFF6FF] text-[#1D4ED8]'
+                            }`}
+                          >
+                            {item.changeType}
+                          </span>
+                        )}
                         <span className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
                           {DIMENSION_LABELS[item.dimension] || item.dimension}
                         </span>
                         {item.negated && (
-                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-[#EFF6FF] text-[#1E40AF]">
-                            Excluded by client
+                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-[#F1F5F9] text-[#475569]">
+                            Not in active scope
                           </span>
                         )}
                       </div>
 
-                      {item.status === 'unclear' && (
+                      {item.status === 'unclear' && !isSupersededLike(item) && (
                         <button
                           type="button"
                           onClick={(e) => {
@@ -408,9 +596,65 @@ export default function AuditPanel({
                     <h3 className="text-sm font-bold text-[#0F172A]">{item.title}</h3>
                     {item.detail && <p className="text-xs text-[#475569] mt-0.5">{item.detail}</p>}
 
-                    {item.quote && (
-                      <div className="mt-2.5 text-xs text-[#1E3A8A] bg-[#EFF6FF] rounded-lg px-3 py-1.5 border border-[#DBEAFE]">
-                        <span className="font-semibold">Source quote:</span> “{item.quote}”
+                    {/* Change History / Previous Value */}
+                    {(item.previousValue || item.changeExplanation) && (
+                      <div className="mt-2 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] px-3 py-2 text-xs text-[#334155] flex flex-col gap-0.5">
+                        {item.previousValue && (
+                          <div>
+                            <span className="font-semibold text-[#0F172A]">Previous value:</span>{' '}
+                            {item.previousValue}
+                          </div>
+                        )}
+                        {item.changeExplanation && (
+                          <div>
+                            <span className="font-semibold text-[#0F172A]">Evolution:</span>{' '}
+                            {item.changeExplanation}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Clickable Source Evidence */}
+                    {evidenceList.length > 0 && (
+                      <div className="mt-2.5 flex flex-col gap-1.5">
+                        {evidenceList.map((ev, evIdx) => (
+                          <button
+                            key={`${item.id}-ev-${evIdx}`}
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSelectItem(item);
+                              onSelectEvidence(ev);
+                            }}
+                            className="text-left text-xs text-[#1E3A8A] bg-[#EFF6FF] hover:bg-[#DBEAFE]/70 rounded-lg px-3 py-1.5 border border-[#DBEAFE] transition-colors cursor-pointer flex items-start gap-2"
+                            title={`Highlight quote in ${ev.messageId}`}
+                          >
+                            <span className="shrink-0 px-1.5 py-0.5 rounded bg-white border border-[#BFDBFE] text-[10px] font-bold text-[#1E40AF]">
+                              {ev.messageId}
+                            </span>
+                            <span>“{ev.quote}”</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Owner-Approved Clarification Evidence (Requirement 7) */}
+                    {item.clarification && (
+                      <div className="mt-2.5 rounded-lg bg-[#ECFDF5] border border-[#A7F3D0] px-3 py-2 text-xs text-[#065F46] flex flex-col gap-1">
+                        <div>
+                          <span className="font-bold uppercase tracking-wide text-[10px]">
+                            Client Clarification:
+                          </span>{' '}
+                          <span className="font-semibold text-[#0F172A]">
+                            {item.clarification.answer}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-[#047857]">
+                          <strong>Owner-approved</strong> by {item.clarification.approvedBy}
+                          {item.clarification.approvedAt
+                            ? ` on ${new Date(item.clarification.approvedAt).toLocaleString()}`
+                            : ''}
+                        </div>
                       </div>
                     )}
 
@@ -428,10 +672,117 @@ export default function AuditPanel({
         </div>
       )}
 
-      {/* Tab 2: Editable Brief & Deliverables Checklist */}
+      {/* Tab 2: Conversation Timeline & Scope Evolution */}
+      {activeTab === 'timeline' && analysis.isConversation && (
+        <div className="p-5 flex flex-col gap-6">
+          <div>
+            <h3 className="text-base font-bold text-[#0F172A] flex items-center gap-2">
+              <History className="w-4 h-4 text-[#2563EB]" />
+              Conversation Timeline
+            </h3>
+            <p className="text-xs text-[#64748B] mt-0.5">
+              Chronological scope evolution across messages. Click any step to view its source message.
+            </p>
+          </div>
+
+          <ol className="relative border-l-2 border-[#BFDBFE] ml-3 space-y-4">
+            {(analysis.timeline || []).map((ev) => {
+              const badgeStyle =
+                TIMELINE_CATEGORY_STYLES[ev.category] || TIMELINE_CATEGORY_STYLES.addition;
+              return (
+                <li key={`tl-${ev.step}`} className="ml-5">
+                  <span className="absolute -left-[9px] mt-1.5 w-4 h-4 rounded-full bg-[#2563EB] border-2 border-white shadow-2xs" />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onSelectEvidence({ messageId: ev.messageId, quoteSpan: null })
+                    }
+                    className="w-full text-left rounded-xl border border-[#E2E8F0] hover:border-[#93C5FD] bg-[#F8FAFC] hover:bg-white p-3.5 transition-all cursor-pointer"
+                  >
+                    <div className="flex flex-wrap items-center gap-2 mb-1">
+                      <span className="text-[11px] font-bold text-[#64748B]">
+                        STEP {ev.step}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-[#EFF6FF] border border-[#BFDBFE] text-[10px] font-bold text-[#1E40AF]">
+                        {ev.messageId}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded border text-[10px] font-bold uppercase ${badgeStyle}`}
+                      >
+                        {ev.category}
+                      </span>
+                    </div>
+                    <div className="text-sm font-bold text-[#0F172A]">{ev.title}</div>
+                    {ev.detail && <p className="text-xs text-[#475569] mt-0.5">{ev.detail}</p>}
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+
+          {/* Contradictions Section */}
+          <div className="border-t border-[#E2E8F0] pt-4 flex flex-col gap-2.5">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-[#B91C1C] flex items-center gap-1.5">
+              <AlertTriangle className="w-3.5 h-3.5" />
+              Contradictions & Conflicts ({analysis.contradictions?.length || 0})
+            </h4>
+            {analysis.contradictions?.length > 0 ? (
+              analysis.contradictions.map((c) => (
+                <div
+                  key={c.id}
+                  className="rounded-xl bg-[#FEF2F2] border border-[#FECACA] p-3 text-xs text-[#7F1D1D]"
+                >
+                  <div className="font-bold">
+                    {c.id} · {c.title}
+                  </div>
+                  <div className="mt-0.5">{c.changeExplanation || c.detail}</div>
+                </div>
+              ))
+            ) : (
+              <p className="text-xs text-[#64748B]">No unresolved cross-message contradictions detected.</p>
+            )}
+          </div>
+
+          {/* Superseded / Deferred Section */}
+          <div className="border-t border-[#E2E8F0] pt-4 flex flex-col gap-2.5">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-[#475569] flex items-center gap-1.5">
+              <GitBranch className="w-3.5 h-3.5 text-[#2563EB]" />
+              Superseded, Cancelled & Postponed ({analysis.supersededRequirements?.length || 0})
+            </h4>
+            {analysis.supersededRequirements?.length > 0 ? (
+              analysis.supersededRequirements.map((s) => (
+                <div
+                  key={s.id}
+                  className="rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] p-3 text-xs text-[#334155]"
+                >
+                  <div className="flex items-center gap-2 font-bold text-[#0F172A]">
+                    <span>
+                      {s.id} · {s.title}
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded bg-[#FFFBEB] text-[#B45309] text-[10px] uppercase">
+                      {s.changeType}
+                    </span>
+                  </div>
+                  {s.previousValue && (
+                    <div className="mt-1">
+                      <strong>Previous:</strong> {s.previousValue}
+                    </div>
+                  )}
+                  <div className="mt-0.5">{s.changeExplanation || s.detail}</div>
+                </div>
+              ))
+            ) : (
+              <p className="text-xs text-[#64748B]">
+                No requirements were cancelled or postponed across the thread.
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Tab 3: Editable Brief & Deliverables Checklist */}
       {activeTab === 'brief' && (
         <div className="p-5 flex flex-col gap-6">
-          {/* Scope Readiness Progress Bar */}
           <div className="rounded-xl bg-[#EFF6FF] border border-[#BFDBFE] p-4 flex flex-col gap-2">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-semibold text-[#1E3A8A]">
@@ -507,10 +858,11 @@ export default function AuditPanel({
           <div className="border-t border-[#E2E8F0] pt-5 flex flex-col gap-3">
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-bold uppercase tracking-wider text-[#1E40AF]">
-                Deliverables Checklist (Verified & Approved Only)
+                Active Deliverables Checklist (Verified & Approved Only)
               </h3>
               <span className="text-xs font-medium text-[#64748B]">
-                {checklist.filter((c) => c.checked).length} / {checklist.length} active
+                {checklist.filter((c) => c.status === 'Completed' || c.checked).length} /{' '}
+                {checklist.length} completed
               </span>
             </div>
 
@@ -542,18 +894,33 @@ export default function AuditPanel({
                       />
                       {item.sourceQuote && (
                         <span className="text-[11px] text-[#64748B]">
-                          Source: “{item.sourceQuote}”
+                          Source{item.sourceMessageId ? ` (${item.sourceMessageId})` : ''}: “
+                          {item.sourceQuote}”
                         </span>
                       )}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => onRemoveChecklistItem(item.id)}
-                      className="text-[#94A3B8] hover:text-[#B91C1C] p-1 cursor-pointer"
-                      title="Remove deliverable"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {onChangeChecklistStatus && (
+                        <select
+                          value={item.status || (item.checked ? 'Completed' : 'Pending')}
+                          onChange={(e) => onChangeChecklistStatus(item.id, e.target.value)}
+                          aria-label={`Status for deliverable ${item.text}`}
+                          className="rounded-lg bg-white border border-[#CBD5E1] px-2 py-1 text-[11px] font-semibold text-[#0F172A]"
+                        >
+                          <option value="Pending">Pending</option>
+                          <option value="In Progress">In Progress</option>
+                          <option value="Completed">Completed</option>
+                        </select>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onRemoveChecklistItem(item.id)}
+                        className="text-[#94A3B8] hover:text-[#B91C1C] p-1 cursor-pointer"
+                        title="Remove deliverable"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -579,7 +946,41 @@ export default function AuditPanel({
         </div>
       )}
 
-      {/* Tab 3: Prioritized Client Questions & Export */}
+      {/* Tab 4: Client Clarifications & Approval Dashboard */}
+      {activeTab === 'clarifications' && (
+        <ClarificationsPanel
+          analysis={analysis}
+          brief={brief}
+          clarificationState={clarificationState}
+          onGenerateDraftQuestions={onGenerateDraftQuestions}
+          onCreateSession={onCreateClarificationSession}
+          onRefreshDashboard={onRefreshClarificationDashboard}
+          onReviewResponse={onReviewClarificationResponse}
+          onRequestFollowUp={onRequestFollowUpClarification}
+          onExpireSession={onExpireClarificationSession}
+        />
+      )}
+
+      {/* Tab 5: Project Documentation, Export & Version History */}
+      {activeTab === 'documentation' && (
+        <DocumentationPanel
+          analysis={analysis}
+          brief={brief}
+          docState={docState}
+          onGenerateBrief={onGenerateBrief}
+          onExportPdf={onExportPdf}
+          onExportMarkdown={onExportMarkdown}
+          onViewVersion={onViewVersion}
+          onCompareVersions={onCompareVersions}
+          onRestoreVersion={onRestoreVersion}
+          onUpdateDeliverable={onUpdateDeliverable}
+          onAddDeliverable={onAddDeliverable}
+          onUpdateAcceptance={onUpdateAcceptance}
+          onAddAcceptance={onAddAcceptance}
+        />
+      )}
+
+      {/* Tab 6: Prioritized Client Questions & Export */}
       {activeTab === 'questions' && (
         <div className="p-5 flex flex-col gap-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -615,13 +1016,14 @@ export default function AuditPanel({
 
               <button
                 type="button"
+                disabled={liveQuestions.length === 0}
                 onClick={() =>
                   copyText(
                     'questions',
-                    formatQuestionsForClient(analysis.questions, questionFormat)
+                    formatQuestionsForClient(liveQuestions, questionFormat)
                   )
                 }
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
               >
                 {copiedState === 'questions' ? (
                   <>
@@ -638,8 +1040,16 @@ export default function AuditPanel({
             </div>
           </div>
 
+          {liveQuestions.length === 0 ? (
+            <div className="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] p-5 text-sm text-[#047857] flex items-center gap-2.5">
+              <CheckCircle2 className="w-5 h-5 shrink-0" />
+              <span>
+                No pending clarification questions — all project requirements are confirmed or clarified.
+              </span>
+            </div>
+          ) : (
           <ol className="flex flex-col gap-3">
-            {analysis.questions.map((q, idx) => (
+            {liveQuestions.map((q, idx) => (
               <li
                 key={q.id}
                 className="group rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] hover:bg-white hover:border-[#BFDBFE] p-4 flex flex-col gap-1.5 transition-colors"
@@ -679,9 +1089,10 @@ export default function AuditPanel({
                     {q.reason}
                   </p>
                 )}
-              </li>
-            ))}
-          </ol>
+                </li>
+              ))}
+            </ol>
+          )}
 
           {/* Human Review Gate before Export */}
           <div className="border-t border-[#E2E8F0] pt-5 flex flex-col gap-3">
@@ -718,10 +1129,18 @@ export default function AuditPanel({
                     'markdown',
                     formatBriefAsMarkdown({
                       originalRequest: analysis.originalRequest,
+                      isConversation: analysis.isConversation,
+                      messages: analysis.messages,
                       brief,
                       checklist,
+                      acceptanceChecklist: activeAcceptanceChecklist,
+                      docWorkspace: docState?.workspace,
                       items: analysis.items,
-                      questions: analysis.questions,
+                      approvedIds,
+                      contradictions: analysis.contradictions,
+                      supersededRequirements: analysis.supersededRequirements,
+                      timeline: analysis.timeline,
+                      questions: liveQuestions,
                     })
                   )
                 }

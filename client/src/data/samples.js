@@ -16,6 +16,51 @@ export const SAMPLE_REQUESTS = [
   },
 ];
 
+export const SAMPLE_CONVERSATIONS = [
+  {
+    id: 'ecommerce-evolution',
+    label: 'E-Commerce (Deferred Payment)',
+    messages: [
+      {
+        id: 'msg-1',
+        timestamp: 'Day 1 · 10:00 AM',
+        text: 'Build an e-commerce website. It should support cash on delivery.',
+      },
+      {
+        id: 'msg-2',
+        timestamp: 'Day 1 · 2:30 PM',
+        text: 'We also want online payments through Razorpay.',
+      },
+      {
+        id: 'msg-3',
+        timestamp: 'Day 2 · 9:15 AM',
+        text: 'Actually, for the first release, we only want cash on delivery. Online payments can be added later.',
+      },
+    ],
+  },
+  {
+    id: 'clinic-thread',
+    label: 'Clinic (Modification & Conflict)',
+    messages: [
+      {
+        id: 'msg-1',
+        timestamp: 'Msg 1 · Email',
+        text: 'We need a single-page website for our dental clinic with an appointment booking form. Budget is $1,000.',
+      },
+      {
+        id: 'msg-2',
+        timestamp: 'Msg 2 · WhatsApp',
+        text: 'Actually, we updated to $1,600 for the budget and also need 4 pages (Home, Services, Doctors, Contact).',
+      },
+      {
+        id: 'msg-3',
+        timestamp: 'Msg 3 · Follow-up',
+        text: 'Please keep the booking form and let us know how fast we can launch ASAP.',
+      },
+    ],
+  },
+];
+
 export const DIMENSION_LABELS = {
   scope: 'Scope & Pages',
   features: 'Features & Logic',
@@ -24,4 +69,3 @@ export const DIMENSION_LABELS = {
   technology: 'Technology & Hosting',
   assets: 'Content & Assets',
 };
-

@@ -32,14 +32,26 @@
 }
 
 @media print {
+  @page {
+    margin: 12mm 14mm;
+  }
   .no-print {
     display: none !important;
   }
   .print-only {
     display: block !important;
   }
+  .print-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .print-heading {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
   body {
     background: #ffffff !important;
     color: #0F172A !important;
+    font-size: 11px !important;
   }
 }

@@ -47,17 +47,62 @@ export function formatQuestionsForClient(questions, format = 'email') {
   return lines.join('\n');
 }
 
-export function formatBriefAsMarkdown({ originalRequest, brief, checklist, items, questions }) {
-  const unresolvedItems = (items || []).filter((i) => i.status === 'unclear' || i.status === 'missing');
+export function formatBriefAsMarkdown({
+  originalRequest,
+  isConversation,
+  messages,
+  brief,
+  checklist,
+  acceptanceChecklist = [],
+  docWorkspace = null,
+  items,
+  approvedIds = [],
+  contradictions,
+  supersededRequirements,
+  timeline,
+  questions,
+}) {
+  const approvedSet = new Set(approvedIds);
+  const unresolvedItems = (items || []).filter(
+    (i) => (i.status === 'unclear' || i.status === 'missing') && !approvedSet.has(i.id)
+  );
+
+  const overview = docWorkspace?.currentBrief?.overview;
+  const latestVersion = docWorkspace?.versions?.[0];
+  const versionLabel = overview?.versionLabel || latestVersion?.versionLabel || 'Unversioned Local Draft';
+  const lastUpdatedAt = overview?.lastUpdatedAt || latestVersion?.createdAt || null;
+  const generatedAt = overview?.generatedAt || new Date().toISOString();
+
+  const cleanSummary = String(brief.projectSummary || 'To be confirmed')
+    .replace(
+      /(\s*All identified requirements are confirmed or owner-approved\.?){2,}/gi,
+      ' All identified requirements are confirmed or owner-approved.'
+    )
+    .trim();
 
   const lines = [
     '# Project Brief — Vision (BriefReady)',
     '',
-    '## Original Client Request',
-    `> ${originalRequest.replace(/\n/g, '\n> ')}`,
+    `> **Documentation Version:** \`${versionLabel}\` · **Generated:** \`${generatedAt}\`${
+      lastUpdatedAt ? ` · **Last Updated:** \`${lastUpdatedAt}\`` : ''
+    }`,
     '',
+  ];
+
+  if (isConversation && Array.isArray(messages) && messages.length > 0) {
+    lines.push('## Client Conversation Thread');
+    for (const msg of messages) {
+      lines.push(`### ${msg.id} (${msg.timestamp || `Message ${msg.sequence}`})`);
+      lines.push(`> ${msg.text.replace(/\n/g, '\n> ')}`, '');
+    }
+  } else {
+    lines.push('## Original Client Request');
+    lines.push(`> ${(originalRequest || '').replace(/\n/g, '\n> ')}`, '');
+  }
+
+  lines.push(
     '## Confirmed Brief',
-    `- **Project Summary:** ${brief.projectSummary || 'To be confirmed'}`,
+    `- **Project Summary:** ${cleanSummary}`,
     `- **Scope & Pages:** ${brief.confirmedScope || 'To be confirmed'}`,
     `- **Features & Exclusions:** ${brief.confirmedFeatures || 'To be confirmed'}`,
     `- **Timeline & Deadline:** ${brief.timeline || 'To be confirmed'}`,
@@ -66,24 +111,77 @@ export function formatBriefAsMarkdown({ originalRequest, brief, checklist, items
     `- **Content & Assets:** ${brief.contentAndAssets || 'To be confirmed'}`,
     `- **Definition of Done:** ${brief.definitionOfDone || 'To be confirmed'}`,
     '',
-    '## Deliverables Checklist',
-  ];
+    '## Deliverables Checklist'
+  );
 
   if (checklist && checklist.length > 0) {
     for (const item of checklist) {
-      const mark = item.checked ? 'x' : ' ';
-      const quoteText = item.sourceQuote ? ` _(Source: "${item.sourceQuote}")_` : '';
-      lines.push(`- [${mark}] ${item.text}${quoteText}`);
+      const status =
+        item.status === 'Completed'
+          ? 'Completed'
+          : item.status === 'In Progress'
+            ? 'In Progress'
+            : item.checked && item.status === 'Completed'
+              ? 'Completed'
+              : 'Pending';
+      const mark = status === 'Completed' ? 'x' : status === 'In Progress' ? '~' : ' ';
+      const msgRef = item.sourceMessageId ? `${item.sourceMessageId}: ` : '';
+      const quoteText = item.sourceQuote ? ` _(Source: ${msgRef}"${item.sourceQuote}")_` : '';
+      lines.push(`- [${mark}] **${status}:** ${item.text}${quoteText}`);
     }
   } else {
     lines.push('- [ ] To be confirmed — no verified deliverables approved yet.');
   }
 
+  lines.push('', '## Acceptance Checklist');
+  if (acceptanceChecklist && acceptanceChecklist.length > 0) {
+    lines.push(
+      '| Status | Req ID | Acceptance Criterion | Verification Method |',
+      '| --- | --- | --- | --- |'
+    );
+    for (const acc of acceptanceChecklist) {
+      const st = acc.status || 'Pending';
+      lines.push(
+        `| ${st} | ${acc.requirementCode || '—'} | ${acc.criterion} | ${acc.verificationMethod || 'QA Review'} |`
+      );
+    }
+  } else {
+    lines.push('- [ ] Pending — add acceptance criteria once requirements are confirmed.');
+  }
+
+  if (isConversation && contradictions?.length > 0) {
+    lines.push('', '## Contradictions & Conflicts');
+    for (const c of contradictions) {
+      lines.push(`- **${c.id} (${c.title}):** ${c.changeExplanation || c.detail}`);
+    }
+  }
+
+  if (isConversation && supersededRequirements?.length > 0) {
+    lines.push('', '## Superseded & Postponed Requirements');
+    for (const s of supersededRequirements) {
+      lines.push(
+        `- **[${(s.changeType || 'superseded').toUpperCase()}] ${s.id} (${s.title}):** ${s.changeExplanation || s.detail}`
+      );
+    }
+  }
+
+  if (isConversation && timeline?.length > 0) {
+    lines.push('', '## Conversation Timeline');
+    for (const ev of timeline) {
+      lines.push(`${ev.step}. **[${ev.messageId}]** ${ev.title} — ${ev.detail}`);
+    }
+  }
+
   lines.push('', '## Open & Unresolved Items');
   if (unresolvedItems.length > 0) {
     for (const item of unresolvedItems) {
-      const tag = item.status.toUpperCase();
-      const quoteText = item.quote ? ` — Quote: "${item.quote}"` : '';
+      const tag = (item.changeType && item.changeType !== item.status
+        ? `${item.status}/${item.changeType}`
+        : item.status
+      ).toUpperCase();
+      const quoteText = item.quote
+        ? ` — Quote (${item.sourceMessageId || 'MSG-001'}): "${item.quote}"`
+        : '';
       lines.push(`- **[${tag}]** ${item.title}${quoteText}`);
     }
   } else {
@@ -101,4 +199,3 @@ export function formatBriefAsMarkdown({ originalRequest, brief, checklist, items
 
   return lines.join('\n');
 }
-
