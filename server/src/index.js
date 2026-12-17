@@ -20,14 +20,14 @@ import {
 import { createDocumentationStore } from './documentation.js';
 import { generateBriefMarkdown, generateBriefPdfBuffer } from './exporters.js';
 
-dotenv.config({ path: fileURLToPath(new URL('../.env', import.meta.url)) });
+dotenv.config({ path: fileURLToPath(new URL("../.env", import.meta.url)) });
 
 function createRateLimiter({ windowMs = 60_000, maxRequests = 30 } = {}) {
   const hits = new Map();
 
   return (req, res, next) => {
     const now = Date.now();
-    const key = req.ip || 'local';
+    const key = req.ip || "local";
     const recent = (hits.get(key) || []).filter((ts) => now - ts < windowMs);
 
     if (recent.length >= maxRequests) {
@@ -61,7 +61,7 @@ export function createApp(db = null) {
         if (!origin || allowedOrigins.includes(origin) || isLocalDev) {
           return callback(null, true);
         }
-        return callback(new Error('Origin not allowed by CORS policy.'));
+        return callback(new Error("Origin not allowed by CORS policy."));
       },
       methods: ['GET', 'POST', 'PATCH'],
       allowedHeaders: ['Content-Type', 'X-Owner-Token'],
@@ -70,15 +70,21 @@ export function createApp(db = null) {
 
   app.use(express.json({ limit: '128kb' }));
 
-  app.get('/api/health', (_req, res) => {
+  app.get("/health", (req, res) => {
+    res.status(200).json({
+      status: "Server is running",
+    });
+  });
+  
+  app.get("/api/health", (_req, res) => {
     res.json({
-      status: 'ok',
+      status: "ok",
       geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
       databaseReady: Boolean(store && docStore),
     });
   });
 
-  app.post('/api/analyze', createRateLimiter(), async (req, res) => {
+  app.post("/api/analyze", createRateLimiter(), async (req, res) => {
     const check = validateAnalyzeInput(req.body);
     if (!check.valid) {
       return res.status(400).json({ error: check.error });
@@ -496,15 +502,18 @@ export function createApp(db = null) {
 
   // Clean JSON error handler (handles malformed JSON & CORS errors)
   app.use((err, _req, res, _next) => {
-    const status = err.message?.includes('CORS') ? 403 : 400;
-    res.status(status).json({ error: err.message || 'Bad request.' });
+    const status = err.message?.includes("CORS") ? 403 : 400;
+    res.status(status).json({ error: err.message || "Bad request." });
   });
 
   return app;
 }
 
 const isMainModule =
-  process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '/').split('/').pop());
+  process.argv[1] &&
+  import.meta.url.endsWith(
+    process.argv[1].replace(/\\/g, "/").split("/").pop(),
+  );
 
 if (isMainModule) {
   const port = Number(process.env.PORT) || 3001;

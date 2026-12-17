@@ -210,7 +210,7 @@ export default function RequestPanel({
         </div>
       )}
 
-      {isEditingSource && inputMode === 'thread' && (
+      {(isEditingSource || !analysis) && inputMode === 'thread' && (
         <div className="flex flex-col gap-2">
           <span className="text-xs font-medium text-[#475569]">
             Load a sample conversation or build your own thread:
@@ -234,7 +234,7 @@ export default function RequestPanel({
       )}
 
       {/* Edit Views */}
-      {isEditingSource ? (
+      {isEditingSource || !analysis ? (
         inputMode === 'single' ? (
           <div className="flex flex-col gap-3">
             <div className="relative">
