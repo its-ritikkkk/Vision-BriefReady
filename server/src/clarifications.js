@@ -494,7 +494,7 @@ export function createClarificationStore(db) {
     const publicToken = generateSecureToken();
     const sessionId = crypto.randomUUID();
 
-    db.transaction(({ run, get }) => {
+    db.transaction(({ run, get, all }) => {
       run(
         `INSERT INTO clarification_sessions (
           id, project_id, public_token_hash, public_token_preview, project_name, project_summary,
@@ -515,11 +515,22 @@ export function createClarificationStore(db) {
       );
 
       qCheck.questions.forEach((q, idx) => {
-        let reqRow = get(
-          'SELECT * FROM project_requirements WHERE project_id = ? AND requirement_code = ?',
-          [project.id, q.requirementCode]
-        );
+        let targetCode = String(q.requirementCode || '').trim();
+        let reqRow =
+          targetCode && targetCode !== 'GENERAL'
+            ? get(
+                'SELECT * FROM project_requirements WHERE project_id = ? AND requirement_code = ?',
+                [project.id, targetCode]
+              )
+            : null;
         if (!reqRow) {
+          if (!targetCode || targetCode === 'GENERAL') {
+            const existingCustomCount = all(
+              `SELECT id FROM project_requirements WHERE project_id = ? AND requirement_code LIKE 'REQ-NEW-%'`,
+              [project.id]
+            ).length;
+            targetCode = `REQ-NEW-${String(existingCustomCount + 1).padStart(3, '0')}`;
+          }
           const reqId = crypto.randomUUID();
           run(
             `INSERT INTO project_requirements (
@@ -529,7 +540,7 @@ export function createClarificationStore(db) {
             [
               reqId,
               project.id,
-              q.requirementCode,
+              targetCode,
               q.dimension,
               q.question.slice(0, 120),
               q.originalSourceText || '',
@@ -537,7 +548,7 @@ export function createClarificationStore(db) {
               nowIso,
             ]
           );
-          reqRow = { id: reqId, requirement_code: q.requirementCode };
+          reqRow = { id: reqId, requirement_code: targetCode };
         }
 
         run(
@@ -552,7 +563,7 @@ export function createClarificationStore(db) {
             project.id,
             q.questionCode,
             reqRow.id,
-            q.requirementCode,
+            reqRow.requirement_code,
             q.dimension,
             q.originalSourceText,
             q.question,
@@ -691,13 +702,17 @@ export function createClarificationStore(db) {
       }
     }
 
+    const hasNonEmptyAnswer = (rawVal) => {
+      if (Array.isArray(rawVal)) return rawVal.length > 0;
+      if (rawVal === undefined || rawVal === null) return false;
+      return String(rawVal).trim().length > 0;
+    };
+
     const validatedEntries = [];
     for (const q of unansweredQuestions) {
-      if (!Object.prototype.hasOwnProperty.call(answers, q.id)) {
-        return {
-          error: `Please provide an answer for "${q.question_text}".`,
-          status: 400,
-        };
+      if (!Object.prototype.hasOwnProperty.call(answers, q.id) || !hasNonEmptyAnswer(answers[q.id])) {
+        // Partial submission allowed: unanswered questions stay Pending Client Response
+        continue;
       }
       const check = validateSingleAnswer(q, answers[q.id]);
       if (!check.valid) {
@@ -710,6 +725,15 @@ export function createClarificationStore(db) {
       });
     }
 
+    if (validatedEntries.length === 0) {
+      return {
+        error: 'Please provide an answer for at least one clarification question before submitting.',
+        status: 400,
+      };
+    }
+
+    const remainingPendingCount = unansweredQuestions.length - validatedEntries.length;
+    const nextSessionStatus = remainingPendingCount === 0 ? 'submitted' : 'active';
     const cleanClientName = String(clientName || '').trim().slice(0, 80);
     const nowIso = new Date().toISOString();
 
@@ -735,8 +759,8 @@ export function createClarificationStore(db) {
       }
 
       run(
-        `UPDATE clarification_sessions SET status = 'submitted', updated_at = ? WHERE id = ?`,
-        [nowIso, session.id]
+        `UPDATE clarification_sessions SET status = ?, updated_at = ? WHERE id = ?`,
+        [nextSessionStatus, nowIso, session.id]
       );
     });
 
@@ -744,7 +768,8 @@ export function createClarificationStore(db) {
       status: 201,
       data: {
         submittedCount: validatedEntries.length,
-        sessionStatus: 'submitted',
+        pendingClientCount: remainingPendingCount,
+        sessionStatus: nextSessionStatus,
         submittedAt: nowIso,
       },
     };

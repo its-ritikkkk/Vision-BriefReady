@@ -827,6 +827,7 @@ export default function AuditPanel({
                   {field.rows > 1 ? (
                     <textarea
                       id={`brief-${field.key}`}
+                      name={`brief-${field.key}`}
                       rows={field.rows}
                       value={val}
                       onChange={(e) => onChangeBriefField(field.key, e.target.value)}
@@ -839,6 +840,7 @@ export default function AuditPanel({
                   ) : (
                     <input
                       id={`brief-${field.key}`}
+                      name={`brief-${field.key}`}
                       type="text"
                       value={val}
                       onChange={(e) => onChangeBriefField(field.key, e.target.value)}
@@ -879,6 +881,8 @@ export default function AuditPanel({
                     className="flex items-start gap-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3"
                   >
                     <input
+                      id={`audit-deliv-check-${item.id}`}
+                      name={`deliverableCheck-${item.id}`}
                       type="checkbox"
                       checked={item.checked}
                       onChange={() => onToggleChecklist(item.id)}
@@ -887,9 +891,12 @@ export default function AuditPanel({
                     />
                     <div className="flex-1 flex flex-col gap-1">
                       <input
+                        id={`audit-deliv-text-${item.id}`}
+                        name={`deliverableText-${item.id}`}
                         type="text"
                         value={item.text}
                         onChange={(e) => onUpdateChecklistText(item.id, e.target.value)}
+                        aria-label={`Edit deliverable ${item.text}`}
                         className="w-full bg-transparent text-sm font-semibold text-[#0F172A] focus:outline-none focus:bg-white focus:px-2 py-0.5 rounded"
                       />
                       {item.sourceQuote && (
@@ -902,6 +909,8 @@ export default function AuditPanel({
                     <div className="flex items-center gap-1.5 shrink-0">
                       {onChangeChecklistStatus && (
                         <select
+                          id={`audit-deliv-status-${item.id}`}
+                          name={`deliverableStatus-${item.id}`}
                           value={item.status || (item.checked ? 'Completed' : 'Pending')}
                           onChange={(e) => onChangeChecklistStatus(item.id, e.target.value)}
                           aria-label={`Status for deliverable ${item.text}`}
@@ -928,10 +937,13 @@ export default function AuditPanel({
 
             <form onSubmit={handleAddDeliverable} className="flex gap-2 mt-1">
               <input
+                id="audit-new-deliverable"
+                name="newDeliverable"
                 type="text"
                 value={newChecklistText}
                 onChange={(e) => setNewChecklistText(e.target.value)}
                 placeholder="Add a confirmed deliverable..."
+                aria-label="Add a confirmed deliverable"
                 className="flex-1 rounded-xl border border-[#CBD5E1] px-3.5 py-2 text-sm text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/25"
               />
               <button
@@ -1109,6 +1121,8 @@ export default function AuditPanel({
 
             <label className="flex items-start gap-2.5 rounded-xl bg-[#EFF6FF] border border-[#BFDBFE] p-3.5 cursor-pointer">
               <input
+                id="audit-review-approved"
+                name="reviewApproved"
                 type="checkbox"
                 checked={reviewApproved}
                 onChange={(e) => onToggleReviewApproved(e.target.checked)}

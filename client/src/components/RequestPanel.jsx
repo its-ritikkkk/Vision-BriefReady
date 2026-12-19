@@ -239,12 +239,15 @@ export default function RequestPanel({
           <div className="flex flex-col gap-3">
             <div className="relative">
               <textarea
+                id="single-request-input"
+                name="requestText"
                 value={requestText}
                 onChange={(e) => onChangeText(e.target.value)}
                 onKeyDown={handleKeyDown}
                 rows={7}
                 maxLength={8000}
                 placeholder="Paste a client email, chat message, or project request here (e.g. 'Need a modern website for my store by next month.')..."
+                aria-label="Client project request"
                 className="w-full rounded-xl bg-white border border-[#CBD5E1] p-4 pb-8 text-sm leading-relaxed text-[#0F172A] placeholder:text-[#94A3B8] shadow-inner focus:outline-none focus:ring-2 focus:ring-[#2563EB]/25 focus:border-[#2563EB] resize-y"
               />
               {requestText.length > 0 && (
@@ -283,6 +286,8 @@ export default function RequestPanel({
                         #{idx + 1} · {msgCode}
                       </span>
                       <input
+                        id={`thread-msg-label-${msg.id}`}
+                        name={`messageLabel-${msgCode}`}
                         type="text"
                         value={msg.timestamp}
                         onChange={(e) => onUpdateMessage(msg.id, { timestamp: e.target.value })}
@@ -332,6 +337,8 @@ export default function RequestPanel({
                   </div>
 
                   <textarea
+                    id={`thread-msg-text-${msg.id}`}
+                    name={`messageText-${msgCode}`}
                     value={msg.text}
                     onChange={(e) => onUpdateMessage(msg.id, { text: e.target.value })}
                     onKeyDown={handleKeyDown}

@@ -214,9 +214,9 @@ export async function extractWithGemini(input) {
     let activeModel = model;
     let response = await tryModel(activeModel);
 
-    // Retry once on transient 503/429 with stable gemini-2.5-flash fallback model
-    if ((response.status === 503 || response.status === 429) && activeModel !== 'gemini-2.5-flash') {
-      activeModel = 'gemini-2.5-flash';
+    // Retry once on transient 503/429 with verified live gemini-3.5-flash fallback model
+    if ((response.status === 503 || response.status === 429) && activeModel !== 'gemini-3.5-flash') {
+      activeModel = 'gemini-3.5-flash';
       response = await tryModel(activeModel);
     }
 
@@ -345,8 +345,8 @@ Rules:
   try {
     let activeModel = model;
     let response = await callModel(activeModel);
-    if ((response.status === 503 || response.status === 429) && activeModel !== 'gemini-2.5-flash') {
-      activeModel = 'gemini-2.5-flash';
+    if ((response.status === 503 || response.status === 429) && activeModel !== 'gemini-3.5-flash') {
+      activeModel = 'gemini-3.5-flash';
       response = await callModel(activeModel);
     }
     if (!response.ok) return { ok: false, data: null };

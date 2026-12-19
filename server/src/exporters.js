@@ -1,4 +1,20 @@
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import PDFDocument from 'pdfkit';
+
+const FONT_REGULAR_PATH = fileURLToPath(
+  new URL('../assets/fonts/NotoSans-Regular.ttf', import.meta.url)
+);
+const FONT_BOLD_PATH = fileURLToPath(
+  new URL('../assets/fonts/NotoSans-Bold.ttf', import.meta.url)
+);
+const FONT_ITALIC_PATH = fileURLToPath(
+  new URL('../assets/fonts/NotoSans-Italic.ttf', import.meta.url)
+);
+const HAS_UNICODE_FONTS =
+  fs.existsSync(FONT_REGULAR_PATH) &&
+  fs.existsSync(FONT_BOLD_PATH) &&
+  fs.existsSync(FONT_ITALIC_PATH);
 
 function mdEscape(str) {
   return String(str ?? '')
@@ -239,6 +255,20 @@ export function generateBriefPdfBuffer(snapshot) {
     doc.on('end', () => resolve(Buffer.concat(chunks)));
     doc.on('error', reject);
 
+    let F_REG = 'Helvetica';
+    let F_BOLD = 'Helvetica-Bold';
+    let F_ITALIC = 'Helvetica-Oblique';
+
+    if (HAS_UNICODE_FONTS) {
+      doc.registerFont('NotoRegular', FONT_REGULAR_PATH);
+      doc.registerFont('NotoBold', FONT_BOLD_PATH);
+      doc.registerFont('NotoItalic', FONT_ITALIC_PATH);
+      F_REG = 'NotoRegular';
+      F_BOLD = 'NotoBold';
+      F_ITALIC = 'NotoItalic';
+      doc.font(F_REG);
+    }
+
     const ov = snapshot.overview || {};
     const vm = snapshot.versionMetadata || {};
     const summaryText =
@@ -272,7 +302,7 @@ export function generateBriefPdfBuffer(snapshot) {
       doc.rect(leftX, y, 4, 16).fill(COLORS.blue);
       doc
         .fillColor(COLORS.navy)
-        .font('Helvetica-Bold')
+        .font(F_BOLD)
         .fontSize(12)
         .text(`${code}. ${title}`, leftX + 11, y + 1, { width: contentWidth - 11 });
       const ruleY = doc.y + 2;
@@ -292,7 +322,7 @@ export function generateBriefPdfBuffer(snapshot) {
       const headerHeight = 20;
 
       const measureRowHeight = (row) => {
-        doc.font('Helvetica').fontSize(8.2);
+        doc.font(F_REG).fontSize(8.2);
         let maxCellHeight = 11;
         for (let i = 0; i < columns.length; i++) {
           const val = String(row[i] ?? '');
@@ -313,7 +343,7 @@ export function generateBriefPdfBuffer(snapshot) {
           .stroke();
 
         let x = leftX;
-        doc.font('Helvetica-Bold').fontSize(8.1).fillColor(COLORS.navy);
+        doc.font(F_BOLD).fontSize(8.1).fillColor(COLORS.navy);
         for (const col of columns) {
           doc.text(col.label, x + paddingX, y + 6, {
             width: col.width - paddingX * 2,
@@ -345,7 +375,7 @@ export function generateBriefPdfBuffer(snapshot) {
           .stroke();
 
         let x = leftX;
-        doc.font('Helvetica').fontSize(8.2).fillColor(COLORS.text);
+        doc.font(F_REG).fontSize(8.2).fillColor(COLORS.text);
         for (let i = 0; i < columns.length; i++) {
           const val = String(row[i] ?? '');
           doc.text(val, x + paddingX, y + paddingY, {
@@ -368,18 +398,18 @@ export function generateBriefPdfBuffer(snapshot) {
 
     const drawBulletGroup = (heading, items, emptyText) => {
       ensureSpace(32);
-      doc.font('Helvetica-Bold').fontSize(9.5).fillColor(COLORS.navy).text(heading, leftX);
+      doc.font(F_BOLD).fontSize(9.5).fillColor(COLORS.navy).text(heading, leftX);
       doc.moveDown(0.2);
       if (!items || items.length === 0) {
         doc
-          .font('Helvetica-Oblique')
+          .font(F_ITALIC)
           .fontSize(8.8)
           .fillColor(COLORS.muted)
           .text(emptyText, leftX + 8, doc.y, { width: contentWidth - 10 });
         doc.moveDown(0.35);
         return;
       }
-      doc.font('Helvetica').fontSize(8.8).fillColor(COLORS.text);
+      doc.font(F_REG).fontSize(8.8).fillColor(COLORS.text);
       for (const line of items) {
         const h = doc.heightOfString(`•  ${line}`, { width: contentWidth - 12 });
         ensureSpace(h + 5);
@@ -395,19 +425,19 @@ export function generateBriefPdfBuffer(snapshot) {
 
     doc
       .fillColor('#93C5FD')
-      .font('Helvetica-Bold')
+      .font(F_BOLD)
       .fontSize(9.5)
       .text('VISION · BRIEFREADY PROJECT DOCUMENTATION', leftX, 46, { characterSpacing: 1.5 });
 
     doc
       .fillColor('#FFFFFF')
-      .font('Helvetica-Bold')
+      .font(F_BOLD)
       .fontSize(24)
       .text(ov.projectName || 'Project Brief', leftX, 72, { width: contentWidth });
 
     doc
       .fillColor('#DBEAFE')
-      .font('Helvetica')
+      .font(F_REG)
       .fontSize(9.5)
       .text(
         `Version ${ov.versionLabel || 'v1'}  ·  Generated ${new Date(ov.generatedAt || Date.now()).toUTCString()}  ·  Last Updated ${lastUpdatedStr}`,
@@ -419,13 +449,13 @@ export function generateBriefPdfBuffer(snapshot) {
     doc.y = 196;
     doc
       .fillColor(COLORS.navy)
-      .font('Helvetica-Bold')
+      .font(F_BOLD)
       .fontSize(12)
       .text('Project Summary', leftX);
     doc.moveDown(0.3);
     doc
       .fillColor(COLORS.muted)
-      .font('Helvetica')
+      .font(F_REG)
       .fontSize(10)
       .text(summaryText, { width: contentWidth });
 
@@ -460,12 +490,12 @@ export function generateBriefPdfBuffer(snapshot) {
       doc.roundedRect(cx, cardY, cardW, 70, 6).fill(m.bg);
       doc
         .fillColor(m.fg)
-        .font('Helvetica-Bold')
+        .font(F_BOLD)
         .fontSize(21)
         .text(m.val, cx + 14, cardY + 13, { width: cardW - 28 });
       doc
         .fillColor(COLORS.navy)
-        .font('Helvetica-Bold')
+        .font(F_BOLD)
         .fontSize(7.8)
         .text(m.label, cx + 14, cardY + 44, { width: cardW - 28 });
     });
@@ -477,12 +507,12 @@ export function generateBriefPdfBuffer(snapshot) {
       .fillAndStroke('#F8FAFC', COLORS.border);
     doc
       .fillColor(COLORS.navy)
-      .font('Helvetica-Bold')
+      .font(F_BOLD)
       .fontSize(9)
       .text(`Version Snapshot (${ov.versionLabel || 'v1'}) — Change Summary`, leftX + 12, doc.y + 10);
     doc
       .fillColor(COLORS.muted)
-      .font('Helvetica')
+      .font(F_REG)
       .fontSize(8.6)
       .text(changeSummaryStr, leftX + 12, doc.y + 25, { width: contentWidth - 24 });
 
@@ -494,12 +524,12 @@ export function generateBriefPdfBuffer(snapshot) {
       .stroke();
     doc
       .fillColor(COLORS.navy)
-      .font('Helvetica-Bold')
+      .font(F_BOLD)
       .fontSize(9)
       .text('Evidence & Scope Integrity Guarantee', leftX + 12, doc.y + 10);
     doc
       .fillColor(COLORS.muted)
-      .font('Helvetica')
+      .font(F_REG)
       .fontSize(8.5)
       .text(
         'Unresolved requirements are separated as Pending Decisions and never treated as confirmed commitments. New deliverables default to Pending until explicitly completed by the project owner.',
@@ -512,7 +542,7 @@ export function generateBriefPdfBuffer(snapshot) {
     doc.addPage();
     doc
       .fillColor(COLORS.navy)
-      .font('Helvetica-Bold')
+      .font(F_BOLD)
       .fontSize(15)
       .text('Table of Contents', leftX, 58);
     doc.moveDown(0.3);
@@ -545,10 +575,10 @@ export function generateBriefPdfBuffer(snapshot) {
       const rowInCol = colIdx === 0 ? idx : idx - rowsPerCol;
       const tx = leftX + colIdx * (colHalf + 16);
       const ty = tocStartY + rowInCol * 26;
-      doc.font('Helvetica-Bold').fontSize(8.8).fillColor(COLORS.blue).text(code, tx, ty);
-      doc.font('Helvetica-Bold').fontSize(8.8).fillColor(COLORS.navy).text(name, tx + 18, ty);
+      doc.font(F_BOLD).fontSize(8.8).fillColor(COLORS.blue).text(code, tx, ty);
+      doc.font(F_BOLD).fontSize(8.8).fillColor(COLORS.navy).text(name, tx + 18, ty);
       doc
-        .font('Helvetica')
+        .font(F_REG)
         .fontSize(7.4)
         .fillColor(COLORS.muted)
         .text(desc, tx + 18, ty + 10, { width: colHalf - 20 });
@@ -778,7 +808,7 @@ export function generateBriefPdfBuffer(snapshot) {
       if (pageNum > 1) {
         // Header
         doc
-          .font('Helvetica')
+          .font(F_REG)
           .fontSize(8)
           .fillColor(COLORS.muted)
           .text(
@@ -804,7 +834,7 @@ export function generateBriefPdfBuffer(snapshot) {
         .strokeColor('#E2E8F0')
         .stroke();
       doc
-        .font('Helvetica')
+        .font(F_REG)
         .fontSize(8)
         .fillColor(COLORS.muted)
         .text('Generated by Vision (BriefReady)', leftX, footerY, {

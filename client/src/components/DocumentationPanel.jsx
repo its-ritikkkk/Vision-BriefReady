@@ -278,6 +278,8 @@ export default function DocumentationPanel({
         )}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <input
+            id="doc-project-name"
+            name="projectName"
             type="text"
             value={projectNameInput}
             onChange={(e) => setProjectNameInput(e.target.value)}
@@ -286,6 +288,8 @@ export default function DocumentationPanel({
             className="rounded-xl bg-white border border-[#CBD5E1] px-3 py-2 text-xs text-[#0F172A]"
           />
           <input
+            id="doc-project-objectives"
+            name="projectObjectives"
             type="text"
             value={objectivesInput}
             onChange={(e) => setObjectivesInput(e.target.value)}
@@ -528,6 +532,8 @@ export default function DocumentationPanel({
                 </div>
 
                 <select
+                  id={`doc-deliv-status-${d.id}`}
+                  name={`deliverableStatus-${d.id}`}
                   disabled={isReadOnlySnapshot || isLoading}
                   value={d.status}
                   onChange={(e) => onUpdateDeliverable(d.id, { status: e.target.value })}
@@ -544,10 +550,13 @@ export default function DocumentationPanel({
             {!isReadOnlySnapshot && (
               <form onSubmit={handleAddDeliverableSubmit} className="flex gap-2">
                 <input
+                  id="doc-new-deliverable"
+                  name="newDeliverable"
                   type="text"
                   value={newDelivTitle}
                   onChange={(e) => setNewDelivTitle(e.target.value)}
                   placeholder="Add deliverable..."
+                  aria-label="Add new deliverable"
                   className="flex-1 rounded-xl border border-[#CBD5E1] px-3 py-1.5 text-xs text-[#0F172A]"
                 />
                 <button
@@ -577,6 +586,8 @@ export default function DocumentationPanel({
                 >
                   <div className="flex items-start gap-2.5">
                     <input
+                      id={`doc-acc-check-${a.id}`}
+                      name={`acceptanceCheck-${a.id}`}
                       type="checkbox"
                       disabled={isReadOnlySnapshot || isLoading}
                       checked={done}
@@ -590,17 +601,23 @@ export default function DocumentationPanel({
                       {isEditing ? (
                         <div className="flex flex-col gap-1.5">
                           <input
+                            id={`doc-acc-edit-crit-${a.id}`}
+                            name="editingCriterion"
                             type="text"
                             value={editingCriterion}
                             onChange={(e) => setEditingCriterion(e.target.value)}
                             placeholder="Acceptance criterion..."
+                            aria-label="Edit acceptance criterion"
                             className="w-full rounded-lg border border-[#CBD5E1] px-2.5 py-1 text-xs text-[#0F172A]"
                           />
                           <input
+                            id={`doc-acc-edit-verif-${a.id}`}
+                            name="editingVerification"
                             type="text"
                             value={editingVerification}
                             onChange={(e) => setEditingVerification(e.target.value)}
                             placeholder="Verification method..."
+                            aria-label="Edit verification method"
                             className="w-full rounded-lg border border-[#CBD5E1] px-2.5 py-1 text-xs text-[#475569]"
                           />
                           <div className="flex gap-2">
@@ -648,6 +665,8 @@ export default function DocumentationPanel({
                         </button>
                       )}
                       <select
+                        id={`doc-acc-status-${a.id}`}
+                        name={`acceptanceStatus-${a.id}`}
                         disabled={isReadOnlySnapshot || isLoading}
                         value={a.status}
                         onChange={(e) => onUpdateAcceptance(a.id, { status: e.target.value })}
@@ -667,10 +686,13 @@ export default function DocumentationPanel({
             {!isReadOnlySnapshot && (
               <form onSubmit={handleAddAcceptanceSubmit} className="flex gap-2">
                 <input
+                  id="doc-new-acceptance"
+                  name="newAcceptanceCriterion"
                   type="text"
                   value={newCriterion}
                   onChange={(e) => setNewCriterion(e.target.value)}
                   placeholder="Add acceptance criterion..."
+                  aria-label="Add acceptance criterion"
                   className="flex-1 rounded-xl border border-[#CBD5E1] px-3 py-1.5 text-xs text-[#0F172A]"
                 />
                 <button
@@ -799,10 +821,12 @@ export default function DocumentationPanel({
         <div className="flex flex-col gap-4">
           <div className="flex flex-wrap items-end gap-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] p-4">
             <div className="flex flex-col gap-1">
-              <label className="text-[11px] font-bold uppercase text-[#475569]">
+              <label htmlFor="compare-from-version" className="text-[11px] font-bold uppercase text-[#475569]">
                 Previous Version
               </label>
               <select
+                id="compare-from-version"
+                name="fromVersion"
                 value={fromVersion}
                 onChange={(e) => setFromVersion(e.target.value)}
                 className="rounded-lg bg-white border border-[#CBD5E1] px-3 py-1.5 text-xs font-semibold"
@@ -819,10 +843,12 @@ export default function DocumentationPanel({
             <ArrowRight className="w-4 h-4 text-[#64748B] mb-2 hidden sm:block" />
 
             <div className="flex flex-col gap-1">
-              <label className="text-[11px] font-bold uppercase text-[#475569]">
+              <label htmlFor="compare-to-version" className="text-[11px] font-bold uppercase text-[#475569]">
                 Target Version
               </label>
               <select
+                id="compare-to-version"
+                name="toVersion"
                 value={toVersion}
                 onChange={(e) => setToVersion(e.target.value)}
                 className="rounded-lg bg-white border border-[#CBD5E1] px-3 py-1.5 text-xs font-semibold"
@@ -856,6 +882,7 @@ export default function DocumentationPanel({
             const reqAdded = comparison.requirements?.added || [];
             const reqModified = comparison.requirements?.modified || [];
             const reqRemoved = comparison.requirements?.removed || [];
+            const reqUnchanged = comparison.requirements?.unchanged || [];
             const resolvedPending = comparison.resolvedPendingDecisions || [];
             const newlyApproved = comparison.newlyApprovedClarifications || [];
             const scopeChanges = comparison.scopeChanges || [];
@@ -864,6 +891,7 @@ export default function DocumentationPanel({
               reqAdded.length > 0 ||
               reqModified.length > 0 ||
               reqRemoved.length > 0 ||
+              reqUnchanged.length > 0 ||
               resolvedPending.length > 0 ||
               newlyApproved.length > 0 ||
               delivAdded.length > 0 ||
@@ -929,6 +957,21 @@ export default function DocumentationPanel({
                     {reqRemoved.map((r) => (
                       <div key={`rem-${r.code}`} className="text-[#991B1B]">
                         &minus; <strong>{r.code}</strong>: {r.previousValue.description}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Unchanged Requirements (Neutral) */}
+                {reqUnchanged.length > 0 && (
+                  <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 text-xs space-y-1.5">
+                    <div className="font-bold text-[#475569]">
+                      Unchanged Requirements ({reqUnchanged.length})
+                    </div>
+                    {reqUnchanged.map((r) => (
+                      <div key={`unch-${r.code}`} className="text-[#475569]">
+                        &bull; <strong>{r.code}</strong>: {r.value.description}{' '}
+                        <span className="text-[11px] text-[#64748B]">({r.value.status})</span>
                       </div>
                     ))}
                   </div>

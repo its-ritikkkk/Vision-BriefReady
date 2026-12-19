@@ -6,24 +6,127 @@ import { createApp } from '../src/index.js';
 import { runDeterministicExtraction, verifyAndEnrichAnalysis } from '../src/verifier.js';
 import { buildDraftClarificationQuestions } from '../src/clarifications.js';
 
+function parsePdfObjects(rawPdf) {
+  const objects = new Map();
+  const objRegex = /(\d+)\s+0\s+obj\b([\s\S]*?)endobj/g;
+  let m;
+  while ((m = objRegex.exec(rawPdf)) !== null) {
+    objects.set(Number(m[1]), m[2]);
+  }
+  return objects;
+}
+
+function inflateObjectStream(objBody) {
+  const sm = /stream\r?\n([\s\S]*?)endstream/.exec(objBody);
+  if (!sm) return '';
+  const slice = Buffer.from(sm[1], 'latin1');
+  try {
+    return zlib.inflateSync(slice).toString('latin1');
+  } catch {
+    return sm[1];
+  }
+}
+
+function decodeHexUtf16(hexStr) {
+  const clean = hexStr.replace(/\s+/g, '');
+  let out = '';
+  for (let i = 0; i + 3 < clean.length; i += 4) {
+    out += String.fromCharCode(parseInt(clean.slice(i, i + 4), 16));
+  }
+  return out;
+}
+
+function parseToUnicodeCMap(cmapText) {
+  const map = new Map();
+  const charBlocks = cmapText.matchAll(/beginbfchar([\s\S]*?)endbfchar/g);
+  for (const blk of charBlocks) {
+    for (const pair of blk[1].matchAll(/<([0-9a-fA-F]+)>\s*<([0-9a-fA-F\s]+)>/g)) {
+      map.set(parseInt(pair[1], 16), decodeHexUtf16(pair[2]));
+    }
+  }
+  const rangeBlocks = cmapText.matchAll(/beginbfrange([\s\S]*?)endbfrange/g);
+  for (const blk of rangeBlocks) {
+    const body = blk[1];
+    for (const arrMatch of body.matchAll(/<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>\s*\[([\s\S]*?)\]/g)) {
+      const start = parseInt(arrMatch[1], 16);
+      const end = parseInt(arrMatch[2], 16);
+      const entries = [...arrMatch[3].matchAll(/<([0-9a-fA-F\s]+)>/g)];
+      for (let cid = start; cid <= end && cid - start < entries.length; cid += 1) {
+        map.set(cid, decodeHexUtf16(entries[cid - start][1]));
+      }
+    }
+    const stripped = body.replace(/<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>\s*\[[\s\S]*?\]/g, '');
+    for (const incMatch of stripped.matchAll(/<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>/g)) {
+      const start = parseInt(incMatch[1], 16);
+      const end = parseInt(incMatch[2], 16);
+      let dest = parseInt(incMatch[3], 16);
+      for (let cid = start; cid <= end; cid += 1) {
+        map.set(cid, String.fromCharCode(dest));
+        dest += 1;
+      }
+    }
+  }
+  return map;
+}
+
 function extractPdfStrings(pdfBuf) {
   const raw = pdfBuf.toString('latin1');
-  const streamRegex = /stream\r?\n([\s\S]*?)endstream/g;
-  const parts = [];
-  let match;
-  while ((match = streamRegex.exec(raw)) !== null) {
-    const slice = Buffer.from(match[1], 'latin1');
-    let content;
-    try {
-      content = zlib.inflateSync(slice).toString('latin1');
-    } catch {
-      content = match[1];
+  const objects = parsePdfObjects(raw);
+
+  // Map font object ID -> ToUnicode glyph lookup map
+  const fontIdToCMap = new Map();
+  for (const [objId, body] of objects.entries()) {
+    const tuMatch = /\/ToUnicode\s+(\d+)\s+0\s+R/.exec(body);
+    if (tuMatch) {
+      const cmapObj = objects.get(Number(tuMatch[1])) || '';
+      const cmapText = inflateObjectStream(cmapObj);
+      fontIdToCMap.set(objId, parseToUnicodeCMap(cmapText));
     }
-    // Decode PDFKit hex-encoded glyph runs (<50617950616c>) inside TJ/Tj text operators
-    const hexRuns = [...content.matchAll(/<([0-9a-fA-F]+)>/g)]
-      .map((m) => Buffer.from(m[1], 'hex').toString('utf8'))
-      .join('');
-    parts.push(`${content}\n${hexRuns}`);
+  }
+
+  // Map resource /F<n> name -> ToUnicode map from page /Font dicts
+  const fontNameToCMap = new Map();
+  for (const body of objects.values()) {
+    for (const fm of body.matchAll(/\/(F\d+)\s+(\d+)\s+0\s+R/g)) {
+      const cmap = fontIdToCMap.get(Number(fm[2]));
+      if (cmap) fontNameToCMap.set(fm[1], cmap);
+    }
+  }
+
+  const parts = [];
+  for (const body of objects.values()) {
+    const content = inflateObjectStream(body);
+    if (!content || content.includes('begincmap')) continue;
+    let activeMap = null;
+    const lines = [];
+    // Walk tokens in order: font selection (/F\d+ ... Tf) and text arrays/strings
+    const tokenRegex = /\/(F\d+)\s+[\d.]+\s+Tf|(\[(?:<[^>]*>|[^\]])*\]\s*TJ|<([0-9a-fA-F]+)>\s*Tj|\((?:\\.|[^\\)])*\)\s*Tj)/g;
+    let tm;
+    while ((tm = tokenRegex.exec(content)) !== null) {
+      if (tm[1]) {
+        activeMap = fontNameToCMap.get(tm[1]) || null;
+        continue;
+      }
+      const op = tm[2];
+      if (op.endsWith('TJ') || (op.startsWith('<') && op.endsWith('Tj'))) {
+        let line = '';
+        for (const hm of op.matchAll(/<([0-9a-fA-F]+)>/g)) {
+          const hex = hm[1];
+          if (activeMap && activeMap.size > 0) {
+            for (let i = 0; i + 3 < hex.length; i += 4) {
+              const cid = parseInt(hex.slice(i, i + 4), 16);
+              line += activeMap.get(cid) ?? '';
+            }
+          } else {
+            line += Buffer.from(hex, 'hex').toString('utf8');
+          }
+        }
+        if (line) lines.push(line);
+      } else if (op.startsWith('(')) {
+        lines.push(op.slice(1, op.lastIndexOf(')')));
+      }
+    }
+    parts.push(`${content}\n${lines.join(' ')}`);
   }
   return parts.join('\n');
 }
@@ -598,5 +701,55 @@ describe('Project Documentation, Export & Version History System (Tests 1-18)', 
     const v1Check = await v1CheckRes.json();
     assert.equal(v1Check.snapshot.unresolvedRequirements.length, 6);
     assert.equal(v1Check.snapshot.approvedClarifications.length, 0);
+  });
+
+  it('embeds Unicode font (₹, —, ·) cleanly and keeps acceptance criteria domain-neutral without double punctuation', async () => {
+    const libraryPrompt = [
+      'Smart Library Management System — Phase 1 · Core.',
+      'Students should register, log in, search books and borrow or return books.',
+      'The borrowing period should be 14 days, with a late fine of ₹5 per day.',
+      'The budget is ₹1,00,000.',
+      'The delivery deadline has not been decided yet.',
+    ].join('\n');
+
+    const raw = runDeterministicExtraction(libraryPrompt);
+    const analysis = verifyAndEnrichAnalysis(libraryPrompt, raw, 'deterministic');
+
+    const genRes = await fetch(`${baseUrl}/api/documentation/projects/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        projectName: 'Smart Library — Unicode ₹ & Punctuation Test',
+        projectDescription: 'Library portal · budget ₹1,00,000.',
+        analysis,
+      }),
+    });
+    assert.equal(genRes.status, 201);
+    const { projectId, ownerToken, documentation } = await genRes.json();
+
+    const searchCriterion = documentation.currentBrief.acceptanceChecklist.find((a) =>
+      /search/i.test(a.criterion)
+    );
+    assert.ok(searchCriterion, 'Expected search acceptance criterion');
+    assert.ok(
+      !/menus|catalogs/i.test(searchCriterion.criterion),
+      `Expected domain-neutral search criterion, got: ${searchCriterion.criterion}`
+    );
+
+    assert.ok(!/\.\./.test(documentation.currentBrief.summary));
+
+    const pdfRes = await fetch(`${baseUrl}/api/documentation/projects/${projectId}/export/pdf`, {
+      headers: { 'X-Owner-Token': ownerToken },
+    });
+    assert.equal(pdfRes.status, 200);
+    const pdfBuf = Buffer.from(await pdfRes.arrayBuffer());
+    const pdfText = extractPdfStrings(pdfBuf);
+
+    assert.match(pdfText, /₹1,00,000/);
+    assert.match(pdfText, /₹5\s+per\s+day/);
+    assert.match(pdfText, /—/);
+    assert.match(pdfText, /·/);
+    assert.ok(!/menus|catalogs/i.test(pdfText));
+    assert.ok(!/\.\./.test(pdfText));
   });
 });

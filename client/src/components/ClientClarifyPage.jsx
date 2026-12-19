@@ -144,6 +144,8 @@ function QuestionInput({ question, value, onChange }) {
             >
               <input
                 type="checkbox"
+                id={`q-${question.id}-${opt}`}
+                name={`q-${question.id}`}
                 checked={active}
                 onChange={() => toggle(opt)}
                 className="accent-[#2563EB]"
@@ -158,10 +160,13 @@ function QuestionInput({ question, value, onChange }) {
 
   return (
     <input
+      id={`q-${question.id}`}
+      name={`q-${question.id}`}
       type="text"
       value={value || ''}
       onChange={(e) => onChange(e.target.value)}
-      placeholder="Type your answer..."
+      placeholder="Type your answer (or leave blank to answer later)..."
+      aria-label={question.question}
       className="w-full rounded-xl border border-[#CBD5E1] bg-white px-3.5 py-2.5 text-sm text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/25 focus:border-[#2563EB]"
     />
   );
@@ -175,7 +180,7 @@ export default function ClientClarifyPage({ publicToken }) {
   const [answers, setAnswers] = useState({});
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
-  const [submittedSuccess, setSubmittedSuccess] = useState(false);
+  const [submittedInfo, setSubmittedInfo] = useState(null);
 
   const loadSession = async () => {
     setLoading(true);
@@ -209,16 +214,30 @@ export default function ClientClarifyPage({ publicToken }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (submitting) return;
+    if (submitting || currentFilledCount === 0) return;
     setSubmitError('');
     setSubmitting(true);
 
     try {
-      await submitPublicClarificationResponses(publicToken, {
+      const nonEmptyAnswers = {};
+      for (const q of unansweredQuestions) {
+        const val = answers[q.id];
+        const hasVal =
+          q.answerType === 'multiple_choice'
+            ? Array.isArray(val) && val.length > 0
+            : val !== undefined && val !== null && String(val).trim().length > 0;
+        if (hasVal) {
+          nonEmptyAnswers[q.id] = val;
+        }
+      }
+      const res = await submitPublicClarificationResponses(publicToken, {
         clientName,
-        answers,
+        answers: nonEmptyAnswers,
       });
-      setSubmittedSuccess(true);
+      setSubmittedInfo({
+        submittedCount: res.submittedCount,
+        pendingCount: res.pendingClientCount ?? 0,
+      });
       setAnswers({});
       await loadSession();
     } catch (err) {
@@ -317,14 +336,18 @@ export default function ClientClarifyPage({ publicToken }) {
               </div>
             </section>
 
-            {submittedSuccess && (
+            {submittedInfo && (
               <div className="rounded-2xl bg-[#ECFDF5] border border-[#A7F3D0] p-4 flex items-start gap-3 text-sm text-[#047857]">
                 <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5" />
                 <div>
-                  <strong>Thank you! Your responses have been submitted.</strong>
+                  <strong>
+                    Thank you! {submittedInfo.submittedCount} response(s) submitted for owner
+                    review.
+                  </strong>
                   <p className="text-xs mt-0.5">
-                    The project owner will review and approve your clarifications before updating the
-                    final project brief.
+                    {submittedInfo.pendingCount > 0
+                      ? `${submittedInfo.pendingCount} unanswered question(s) remain Pending Client Response below—you can answer them later using this same link.`
+                      : 'The project owner will review and approve your clarifications before updating the final project brief.'}
                   </p>
                 </div>
               </div>
@@ -394,13 +417,22 @@ export default function ClientClarifyPage({ publicToken }) {
                   </div>
                 )}
 
+                <p className="text-xs text-[#64748B]">
+                  Answer the questions you know now. Unanswered questions stay{' '}
+                  <strong>Pending Client Response</strong> so you can complete them later.
+                </p>
+
                 <button
                   type="submit"
-                  disabled={submitting}
+                  disabled={submitting || currentFilledCount === 0}
                   className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-50 text-white text-sm font-bold shadow-md shadow-[#2563EB]/20 transition-all cursor-pointer"
                 >
                   <Send className="w-4 h-4" />
-                  {submitting ? 'Submitting Responses...' : 'Submit Responses'}
+                  {submitting
+                    ? 'Submitting Responses...'
+                    : currentFilledCount > 0 && currentFilledCount < unansweredQuestions.length
+                      ? `Submit ${currentFilledCount} of ${unansweredQuestions.length} Answer(s)`
+                      : 'Submit Responses'}
                 </button>
               </form>
             ) : (

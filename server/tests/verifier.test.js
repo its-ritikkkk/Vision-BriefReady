@@ -369,5 +369,42 @@ describe('Round 3 Multi-Message & Conversation Intelligence (Tests 1-10)', () =>
     assert.equal(result.brief.timeline, 'To be confirmed');
     assert.equal(result.brief.budget, 'To be confirmed');
   });
+
+  it('BUG-01: distinguishes borrowing period, ₹5/day fine, ₹1,00,000 budget, undecided deadline, and tech stack', () => {
+    const libraryPrompt = [
+      'I want to build an online library management system for college students.',
+      'Students should be able to register, log in, search books and borrow or return books.',
+      'Librarians should manage books and track issued books.',
+      'The system should calculate late return fines automatically.',
+      'Students should receive notifications when reserved books become available.',
+      'The technology stack will be React.js, Spring Boot and PostgreSQL.',
+      'The borrowing period should be 14 days, with a late fine of ₹5 per day.',
+      'The budget is ₹1,00,000.',
+      'The delivery deadline has not been decided yet.',
+    ].join('\n');
+
+    const input = validateAnalyzeInput({ requestText: libraryPrompt });
+    assert.equal(input.valid, true);
+    const raw = runDeterministicExtraction(input);
+    const result = verifyAndEnrichAnalysis(input, raw, 'deterministic');
+
+    assert.match(result.brief.budget, /₹1,00,000/);
+    assert.equal(result.brief.timeline, 'To be confirmed');
+    assert.match(result.brief.technology, /React\.js/i);
+    assert.match(result.brief.technology, /Spring Boot/i);
+    assert.match(result.brief.technology, /PostgreSQL/i);
+
+    const timelineItems = result.items.filter((i) => i.dimension === 'timeline');
+    assert.equal(timelineItems.length, 1);
+    assert.equal(timelineItems[0].status, 'unclear');
+    assert.equal(timelineItems[0].negated, false);
+
+    assert.ok(result.items.some((i) => /Borrowing period/i.test(i.title) && i.status === 'confirmed'));
+    assert.ok(result.items.some((i) => /late fine/i.test(i.title) && i.status === 'confirmed'));
+    assert.ok(
+      result.checklist.every((c) => !/not been decided/i.test(c.text)),
+      'Undecided delivery deadline must never appear as an exclusion or deliverable'
+    );
+  });
 });
 

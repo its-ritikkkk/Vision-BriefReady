@@ -70,7 +70,12 @@ export default function App() {
 function OwnerWorkspace() {
   const saved = React.useMemo(() => loadSavedDraft(), []);
 
-  const [showLanding, setShowLanding] = useState(true);
+  const [showLanding, setShowLanding] = useState(() => {
+    if (saved && typeof saved.hasEnteredWorkspace === 'boolean') {
+      return !saved.hasEnteredWorkspace;
+    }
+    return !(saved?.analysis || saved?.clarificationProjectId);
+  });
   const [inputMode, setInputMode] = useState(saved?.inputMode === 'thread' ? 'thread' : 'single');
   const [requestText, setRequestText] = useState(
     saved?.requestText ?? SAMPLE_REQUESTS[0].text
@@ -145,6 +150,7 @@ function OwnerWorkspace() {
       localStorage.setItem(
         STORAGE_KEY,
         JSON.stringify({
+          hasEnteredWorkspace: !showLanding,
           inputMode,
           requestText,
           messages,
@@ -163,6 +169,7 @@ function OwnerWorkspace() {
       // Ignore storage quota errors gracefully
     }
   }, [
+    showLanding,
     inputMode,
     requestText,
     messages,

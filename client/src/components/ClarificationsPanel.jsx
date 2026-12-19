@@ -140,24 +140,59 @@ export default function ClarificationsPanel({
     setDraftQuestions((prev) => prev.filter((q) => q.localId !== localId));
   };
 
+  const availableRequirements = React.useMemo(() => {
+    if (Array.isArray(analysis?.items) && analysis.items.length > 0) {
+      return analysis.items.map((it) => ({
+        code: it.id,
+        title: it.title,
+        status: it.status,
+        dimension: it.dimension,
+        quote: it.quote || '',
+      }));
+    }
+    if (Array.isArray(dashboard?.requirements) && dashboard.requirements.length > 0) {
+      return dashboard.requirements.map((r) => ({
+        code: r.requirementCode,
+        title: r.title,
+        status: r.currentStatus,
+        dimension: r.dimension,
+        quote: r.originalSourceText || '',
+      }));
+    }
+    return [];
+  }, [analysis?.items, dashboard?.requirements]);
+
   const handleAddCustomQuestion = () => {
-    const firstUnresolved = (analysis?.items || []).find(
-      (it) => it.status === 'unclear' || it.status === 'missing'
-    );
     setDraftQuestions((prev) => [
       ...prev,
       {
-        localId: `custom-${Date.now()}`,
-        requirementCode: firstUnresolved?.id || 'REQ-001',
-        dimension: firstUnresolved?.dimension || 'scope',
-        originalSourceText: firstUnresolved?.quote || 'Not specified in original request',
+        localId: `custom-${Date.now()}-${prev.length + 1}`,
+        requirementCode: 'GENERAL',
+        dimension: 'scope',
+        originalSourceText: 'Added directly by project owner',
         question: '',
-        reason: 'Clarifies an unresolved project decision.',
+        reason: 'Clarifies an open project decision.',
         priority: 'Medium',
         answerType: 'short_text',
         optionsText: '',
       },
     ]);
+  };
+
+  const handleChangeDraftRequirement = (localId, nextCode) => {
+    const req = availableRequirements.find((r) => r.code === nextCode);
+    if (!req) {
+      handleUpdateDraftQuestion(localId, {
+        requirementCode: 'GENERAL',
+        originalSourceText: 'Added directly by project owner',
+      });
+      return;
+    }
+    handleUpdateDraftQuestion(localId, {
+      requirementCode: req.code,
+      dimension: req.dimension || 'scope',
+      originalSourceText: req.quote || req.title || 'Not specified in original request',
+    });
   };
 
   const handleSubmitSession = async (e) => {
@@ -358,10 +393,15 @@ export default function ClarificationsPanel({
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="sm:col-span-2 flex flex-col gap-1">
-              <label className="text-[11px] font-bold uppercase text-[#1E40AF]">
+              <label
+                htmlFor="clarify-project-name"
+                className="text-[11px] font-bold uppercase text-[#1E40AF]"
+              >
                 Project Name (Shown to Client)
               </label>
               <input
+                id="clarify-project-name"
+                name="projectName"
                 type="text"
                 required
                 value={projectName}
@@ -371,10 +411,15 @@ export default function ClarificationsPanel({
             </div>
 
             <div className="flex flex-col gap-1">
-              <label className="text-[11px] font-bold uppercase text-[#1E40AF]">
+              <label
+                htmlFor="clarify-link-expiry"
+                className="text-[11px] font-bold uppercase text-[#1E40AF]"
+              >
                 Link Expiry
               </label>
               <select
+                id="clarify-link-expiry"
+                name="expiresInDays"
                 value={expiresInDays}
                 onChange={(e) => setExpiresInDays(Number(e.target.value))}
                 className="rounded-xl bg-white border border-[#CBD5E1] px-3 py-2 text-sm text-[#0F172A]"
@@ -386,10 +431,15 @@ export default function ClarificationsPanel({
             </div>
 
             <div className="sm:col-span-3 flex flex-col gap-1">
-              <label className="text-[11px] font-bold uppercase text-[#1E40AF]">
+              <label
+                htmlFor="clarify-welcome-msg"
+                className="text-[11px] font-bold uppercase text-[#1E40AF]"
+              >
                 Welcome Message for Client
               </label>
               <input
+                id="clarify-welcome-msg"
+                name="welcomeMessage"
                 type="text"
                 value={welcomeMessage}
                 onChange={(e) => setWelcomeMessage(e.target.value)}
@@ -405,11 +455,23 @@ export default function ClarificationsPanel({
                 className="rounded-xl bg-white border border-[#DBEAFE] p-3.5 flex flex-col gap-2.5"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-xs">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
                     <span className="font-bold text-[#1E40AF]">Q-{idx + 1}</span>
-                    <span className="px-2 py-0.5 rounded bg-[#F1F5F9] text-[#475569] font-mono text-[11px]">
-                      {q.requirementCode}
-                    </span>
+                    <select
+                      id={`draft-req-${q.localId}`}
+                      name={`draft-req-${idx}`}
+                      value={q.requirementCode || 'GENERAL'}
+                      onChange={(e) => handleChangeDraftRequirement(q.localId, e.target.value)}
+                      aria-label={`Target requirement for question ${idx + 1}`}
+                      className="rounded-lg bg-[#F8FAFC] border border-[#CBD5E1] px-2 py-1 text-[11px] font-semibold text-[#0F172A] max-w-[260px]"
+                    >
+                      <option value="GENERAL">New / General Clarification</option>
+                      {availableRequirements.map((req) => (
+                        <option key={req.code} value={req.code}>
+                          {req.code} — {req.title.slice(0, 40)} ({req.status})
+                        </option>
+                      ))}
+                    </select>
                     <span className="text-[#64748B]">
                       {DIMENSION_LABELS[q.dimension] || q.dimension}
                     </span>
@@ -425,6 +487,8 @@ export default function ClarificationsPanel({
                 </div>
 
                 <input
+                  id={`draft-q-text-${q.localId}`}
+                  name={`draft-q-text-${idx}`}
                   type="text"
                   required
                   value={q.question}
@@ -432,11 +496,14 @@ export default function ClarificationsPanel({
                     handleUpdateDraftQuestion(q.localId, { question: e.target.value })
                   }
                   placeholder="Clarification question for client..."
+                  aria-label={`Question ${idx + 1} text`}
                   className="rounded-lg border border-[#CBD5E1] px-3 py-2 text-sm font-medium text-[#0F172A]"
                 />
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <select
+                    id={`draft-q-priority-${q.localId}`}
+                    name={`draft-q-priority-${idx}`}
                     value={q.priority}
                     onChange={(e) =>
                       handleUpdateDraftQuestion(q.localId, { priority: e.target.value })
@@ -450,6 +517,8 @@ export default function ClarificationsPanel({
                   </select>
 
                   <select
+                    id={`draft-q-type-${q.localId}`}
+                    name={`draft-q-type-${idx}`}
                     value={q.answerType}
                     onChange={(e) =>
                       handleUpdateDraftQuestion(q.localId, { answerType: e.target.value })
@@ -465,24 +534,30 @@ export default function ClarificationsPanel({
                   </select>
 
                   <input
+                    id={`draft-q-reason-${q.localId}`}
+                    name={`draft-q-reason-${idx}`}
                     type="text"
                     value={q.reason}
                     onChange={(e) =>
                       handleUpdateDraftQuestion(q.localId, { reason: e.target.value })
                     }
                     placeholder="Why needed (shown to client)"
+                    aria-label={`Reason for question ${idx + 1}`}
                     className="rounded-lg border border-[#CBD5E1] px-2.5 py-1.5 text-xs text-[#475569]"
                   />
                 </div>
 
                 {(q.answerType === 'single_choice' || q.answerType === 'multiple_choice') && (
                   <input
+                    id={`draft-q-opts-${q.localId}`}
+                    name={`draft-q-opts-${idx}`}
                     type="text"
                     value={q.optionsText}
                     onChange={(e) =>
                       handleUpdateDraftQuestion(q.localId, { optionsText: e.target.value })
                     }
                     placeholder="Options separated by | (e.g. Option A | Option B | Option C)"
+                    aria-label={`Options for question ${idx + 1}`}
                     className="rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] px-3 py-1.5 text-xs text-[#0F172A]"
                   />
                 )}
@@ -546,6 +621,8 @@ export default function ClarificationsPanel({
                 {url && (
                   <div className="flex flex-wrap items-center gap-2">
                     <input
+                      id={`clarify-share-url-${sess.id}`}
+                      name={`shareUrl-${sess.id}`}
                       type="text"
                       readOnly
                       value={url}
@@ -713,10 +790,13 @@ export default function ClarificationsPanel({
                 {rejectTargetId === resp.id && (
                   <div className="mt-2 rounded-xl bg-[#FEF2F2]/60 border border-[#FECACA] p-3 flex flex-col gap-2">
                     <input
+                      id={`clarify-reject-reason-${resp.id}`}
+                      name="rejectReason"
                       type="text"
                       value={rejectReason}
                       onChange={(e) => setRejectReason(e.target.value)}
                       placeholder="Optional rejection reason (original requirement stays unchanged)..."
+                      aria-label="Optional rejection reason"
                       className="rounded-lg bg-white border border-[#FECACA] px-3 py-1.5 text-xs text-[#0F172A]"
                     />
                     <div className="flex gap-2">
@@ -748,17 +828,23 @@ export default function ClarificationsPanel({
                       Send Follow-Up Question via Same Clarification Link
                     </div>
                     <input
+                      id={`clarify-followup-text-${resp.id}`}
+                      name="followUpText"
                       type="text"
                       required
                       value={followUpText}
                       onChange={(e) => setFollowUpText(e.target.value)}
                       placeholder="Ask a follow-up question for the client..."
+                      aria-label="Follow-up question text"
                       className="rounded-lg bg-white border border-[#CBD5E1] px-3 py-1.5 text-xs text-[#0F172A]"
                     />
                     <div className="flex flex-wrap gap-2">
                       <select
+                        id={`clarify-followup-priority-${resp.id}`}
+                        name="followUpPriority"
                         value={followUpPriority}
                         onChange={(e) => setFollowUpPriority(e.target.value)}
+                        aria-label="Follow-up question priority"
                         className="rounded-lg bg-white border border-[#CBD5E1] px-2.5 py-1 text-xs"
                       >
                         <option value="High">High</option>
@@ -766,8 +852,11 @@ export default function ClarificationsPanel({
                         <option value="Low">Low</option>
                       </select>
                       <select
+                        id={`clarify-followup-type-${resp.id}`}
+                        name="followUpType"
                         value={followUpType}
                         onChange={(e) => setFollowUpType(e.target.value)}
+                        aria-label="Follow-up answer type"
                         className="rounded-lg bg-white border border-[#CBD5E1] px-2.5 py-1 text-xs"
                       >
                         {Object.entries(ANSWER_TYPE_LABELS).map(([val, label]) => (
@@ -819,10 +908,12 @@ export default function ClarificationsPanel({
               <strong>Approved answer:</strong> {confirmApproveTarget.answerValue}
             </div>
             <div className="flex flex-col gap-1">
-              <label className="text-[11px] font-bold uppercase text-[#64748B]">
+              <label htmlFor="clarify-approver-name" className="text-[11px] font-bold uppercase text-[#64748B]">
                 Approved By
               </label>
               <input
+                id="clarify-approver-name"
+                name="approverName"
                 type="text"
                 value={approverName}
                 onChange={(e) => setApproverName(e.target.value)}

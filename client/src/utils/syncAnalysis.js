@@ -348,8 +348,8 @@ export function deriveSuggestedAcceptanceChecklist(items = [], approvedIds = [])
       }
       if (/\b(?:search|filter|browse|menu|catalog)\b/.test(text)) {
         return {
-          criterion: 'Customers can browse menus/catalogs and search items accurately.',
-          verificationMethod: 'Verify search queries, menu browsing, and filter states.',
+          criterion: 'Users can browse, search, and filter records accurately with relevant results.',
+          verificationMethod: 'Verify search queries, filters, and empty/edge-case result states.',
         };
       }
       if (/\b(?:register|registration|log ?in|auth|authentication|account)\b/.test(text)) {
@@ -454,6 +454,8 @@ function buildSynthesizedSummaryClient(requirements = [], baseSummary = '') {
     return leadSentences.slice(0, 2).join(' ') || baseSummary;
   }
 
+  const cleanEnd = (txt) => String(txt || '').replace(/\.+$/, '').trim();
+
   const parts = [];
   const lead = leadSentences.slice(0, 2).join(' ').trim();
   if (lead && !/^(?:It also includes|Also,|Additionally,|Furthermore,|Moreover,)\b/i.test(lead)) {
@@ -461,20 +463,24 @@ function buildSynthesizedSummaryClient(requirements = [], baseSummary = '') {
   }
   if (clarified.length > 0) {
     const labels = clarified.map((r) =>
-      cleanClarifiedRequirementTitleClient(
-        r.title,
-        r.dimension,
-        r.clarifiedValue || r.clarification?.answer
+      cleanEnd(
+        cleanClarifiedRequirementTitleClient(
+          r.title,
+          r.dimension,
+          r.clarifiedValue || r.clarification?.answer
+        )
       )
     );
     parts.push(`Approved decisions: ${labels.join('; ')}.`);
   }
   if (unresolved.length > 0) {
-    parts.push(`Pending confirmation (${unresolved.length}): ${unresolved.map((u) => u.title).join('; ')}.`);
+    parts.push(
+      `Pending confirmation (${unresolved.length}): ${unresolved.map((u) => cleanEnd(u.title)).join('; ')}.`
+    );
   } else {
     parts.push('All identified requirements are confirmed or owner-approved.');
   }
-  return parts.join(' ');
+  return parts.join(' ').replace(/\.{2,}/g, '.');
 }
 
 /**

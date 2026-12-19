@@ -295,4 +295,95 @@ describe('Interactive Client Clarification & Approval System (E2E API + DB)', ()
     );
     assert.equal(crossReview.status, 403);
   });
+
+  it('BUG-02 & BUG-03: allows partial public clarification submissions and unique REQ-NEW mapping', async () => {
+    const createRes = await fetch(`${baseUrl}/api/clarifications/sessions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        projectName: 'Smart Library Partial Test',
+        questions: [
+          {
+            requirementCode: 'REQ-005',
+            dimension: 'features',
+            question: 'Which notification channel should be used?',
+            priority: 'High',
+            answerType: 'short_text',
+          },
+          {
+            requirementCode: 'GENERAL',
+            dimension: 'features',
+            question: 'How long should reserved books be held?',
+            priority: 'Medium',
+            answerType: 'short_text',
+          },
+          {
+            requirementCode: 'REQ-009',
+            dimension: 'timeline',
+            question: 'What is the final project delivery deadline?',
+            priority: 'High',
+            answerType: 'date',
+          },
+        ],
+      }),
+    });
+    assert.equal(createRes.status, 201);
+    const created = await createRes.json();
+
+    const generalQ = created.dashboard.questions.find((q) => /reserved books be held/i.test(q.question));
+    assert.match(generalQ.requirementCode, /^REQ-NEW-\d+$/);
+    const notifQ = created.dashboard.questions.find((q) => /notification channel/i.test(q.question));
+    const deadlineQ = created.dashboard.questions.find((q) => /delivery deadline/i.test(q.question));
+
+    // Partial submission: answer only 2 of 3 questions, leave deadline unanswered
+    const partialRes = await fetch(`${baseUrl}/api/public/clarify/${created.publicToken}/responses`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        clientName: 'Dr. Rao',
+        answers: {
+          [notifQ.id]: 'Email only',
+          [generalQ.id]: '2 days',
+        },
+      }),
+    });
+    assert.equal(partialRes.status, 201);
+    const partialData = await partialRes.json();
+    assert.equal(partialData.sessionStatus, 'active');
+    assert.equal(partialData.submittedCount, 2);
+    assert.equal(partialData.pendingClientCount, 1);
+
+    // Public session reload shows 2 locked and Q3 still open
+    const publicCheck = await fetch(`${baseUrl}/api/public/clarify/${created.publicToken}`);
+    const publicJson = await publicCheck.json();
+    assert.equal(publicJson.sessionStatus, 'active');
+    assert.equal(publicJson.questions.find((q) => q.id === notifQ.id).answered, true);
+    assert.equal(publicJson.questions.find((q) => q.id === deadlineQ.id).answered, false);
+
+    // Re-submitting already-answered Q1 is blocked with 409
+    const duplicateRes = await fetch(`${baseUrl}/api/public/clarify/${created.publicToken}/responses`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        clientName: 'Dr. Rao',
+        answers: { [notifQ.id]: 'SMS instead' },
+      }),
+    });
+    assert.equal(duplicateRes.status, 409);
+
+    // Later partial submission completes the remaining deadline question
+    const completeRes = await fetch(`${baseUrl}/api/public/clarify/${created.publicToken}/responses`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        clientName: 'Dr. Rao',
+        answers: { [deadlineQ.id]: '2026-12-30' },
+      }),
+    });
+    assert.equal(completeRes.status, 201);
+    const completeData = await completeRes.json();
+    assert.equal(completeData.sessionStatus, 'submitted');
+    assert.equal(completeData.submittedCount, 1);
+    assert.equal(completeData.pendingClientCount, 0);
+  });
 });

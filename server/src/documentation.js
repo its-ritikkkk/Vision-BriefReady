@@ -71,8 +71,8 @@ function generateAcceptanceSpec(req) {
     }
     if (/\b(?:search|filter|browse|menu|catalog)\b/.test(text)) {
       return {
-        criterion: 'Customers can browse menus/catalogs and search or filter items accurately.',
-        verificationMethod: 'Verify search results, menu browsing, and empty/edge-case states.',
+        criterion: 'Users can browse, search, and filter records accurately with relevant results.',
+        verificationMethod: 'Verify search queries, filters, and empty/edge-case result states.',
       };
     }
     if (/\b(?:register|registration|log ?in|auth|authentication|account)\b/.test(text)) {
@@ -117,7 +117,7 @@ function generateAcceptanceSpec(req) {
     };
   }
 
-  const matched = matchFeature(primaryText) || matchFeature(fullText);
+  const matched = matchFeature(primaryText);
   if (matched) return matched;
 
   return {
@@ -173,31 +173,33 @@ function buildLiveProjectSummary({
   const clarifiedItems = confirmedRequirements.filter((r) => r.currentStatus === 'clarified');
   const confirmedOnly = confirmedRequirements.filter((r) => r.currentStatus === 'confirmed');
 
+  const cleanEnd = (txt) => String(txt || '').replace(/\.+$/, '').trim();
+
   const parts = [leadTopic];
   if (clarifiedItems.length > 0) {
     parts.push(
-      `Approved decisions: ${clarifiedItems.map((c) => c.description).join('; ')}.`
+      `Approved decisions: ${clarifiedItems.map((c) => cleanEnd(c.description)).join('; ')}.`
     );
   }
   if (confirmedOnly.length > 0 && clarifiedItems.length === 0) {
     parts.push(
       `Confirmed scope includes ${confirmedOnly
         .slice(0, 4)
-        .map((c) => c.description)
+        .map((c) => cleanEnd(c.description))
         .join('; ')}.`
     );
   }
   if (unresolvedRequirements.length > 0) {
     parts.push(
       `Pending confirmation (${unresolvedRequirements.length}): ${unresolvedRequirements
-        .map((u) => u.description)
+        .map((u) => cleanEnd(u.description))
         .join('; ')}.`
     );
   } else if (confirmedRequirements.length > 0) {
     parts.push('All identified requirements are confirmed or owner-approved.');
   }
 
-  return parts.join(' ');
+  return parts.join(' ').replace(/\.{2,}/g, '.');
 }
 
 function buildLiveScopeSummary(confirmedRequirements = []) {

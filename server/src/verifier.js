@@ -449,9 +449,21 @@ export function detectNegations(sourceText, messageId = 'MSG-001') {
   let m;
   while ((m = regex.exec(sourceText)) !== null) {
     const phrase = m[0].trim();
-    const target = m[1].trim();
+    const target = m[1].trim().toLowerCase();
+    // Do not misclassify undecided deadline/scope statements ("has not been decided yet", "not sure") as excluded features
+    if (
+      /^(?:been\s+)?(?:decided|finalized|confirmed|determined|set|specified|chosen|agreed|fixed|settled|ready|clear|sure)\b/.test(
+        target
+      )
+    ) {
+      continue;
+    }
+    const prefix = sourceText.slice(Math.max(0, m.index - 35), m.index).toLowerCase();
+    if (/\b(?:has|have|is|are)\s*$/.test(prefix) && /\b(?:decided|finalized|confirmed|set)\b/.test(target)) {
+      continue;
+    }
     if (target.length >= 2) {
-      negations.push({ phrase, target: target.toLowerCase(), messageId });
+      negations.push({ phrase, target, messageId });
     }
   }
   return negations;
@@ -486,20 +498,25 @@ export function detectConflicts(sourceText, messageId = 'MSG-001') {
     });
   }
 
-  const budgetMatch = sourceText.match(/(?:\$|usd\s*|₹|inr\s*)(\d[\d,]*)/i);
-  const complexMatch = sourceText.match(/\b(?:ios and android|mobile apps?|marketplace|e-?commerce with|custom crm|erp)\b/i);
-  if (budgetMatch && complexMatch) {
-    const rawNum = Number(budgetMatch[1].replace(/,/g, ''));
-    const isUsdLow = budgetMatch[0].includes('$') || /usd/i.test(budgetMatch[0]);
-    if ((isUsdLow && rawNum <= 600) || (!isUsdLow && rawNum <= 25000)) {
-      conflicts.push({
-        dimension: 'budget',
-        title: 'Scope vs. budget mismatch',
-        detail: `Stated budget "${budgetMatch[0]}" may conflict with "${complexMatch[0]}".`,
-        quote: budgetMatch[0],
-        messageId,
-        question: `Given the "${budgetMatch[0]}" budget, should we narrow the initial scope from "${complexMatch[0]}" to an MVP?`,
-      });
+  const budgetSentences = sourceText.split(/(?<=[.!?\n])\s+/);
+  for (const s of budgetSentences) {
+    if (/\b(?:fine|penalty|per\s+day|\/\s*day|daily)\b/i.test(s) && !/\bbudget\b/i.test(s)) continue;
+    const budgetMatch = s.match(/(?:\$|usd\s*|₹|inr\s*|rs\.?\s*)(\d[\d,]*)/i);
+    const complexMatch = sourceText.match(/\b(?:ios and android|mobile apps?|marketplace|e-?commerce with|custom crm|erp)\b/i);
+    if (budgetMatch && complexMatch) {
+      const rawNum = Number(budgetMatch[1].replace(/,/g, ''));
+      const isUsdLow = budgetMatch[0].includes('$') || /usd/i.test(budgetMatch[0]);
+      if ((isUsdLow && rawNum <= 600) || (!isUsdLow && rawNum <= 25000)) {
+        conflicts.push({
+          dimension: 'budget',
+          title: 'Scope vs. budget mismatch',
+          detail: `Stated budget "${budgetMatch[0]}" may conflict with "${complexMatch[0]}".`,
+          quote: budgetMatch[0],
+          messageId,
+          question: `Given the "${budgetMatch[0]}" budget, should we narrow the initial scope from "${complexMatch[0]}" to an MVP?`,
+        });
+      }
+      break;
     }
   }
 
@@ -546,7 +563,7 @@ function extractSingleMessageItems(sourceText, messageId = 'MSG-001') {
     .filter(Boolean);
 
   const projectMatch = sourceText.match(
-    /\b(?:a|an|the)?\s*(?:[a-z]+\s+){0,2}(?:website|web app|landing page|portfolio|store|e-?commerce (?:site|website|platform|store)|dashboard|mobile app|portal)\b(?:\s+for\s+[^.,;\n]+)?/i
+    /\b(?:a|an|the)?\s*(?:[a-z]+\s+){0,3}(?:management system|web application|web app|website|landing page|portfolio|store|e-?commerce (?:site|website|platform|store)|dashboard|mobile app|portal|platform)\b(?:\s+for\s+[^.,;\n]+)?/i
   );
   if (projectMatch) {
     items.push({
@@ -607,9 +624,14 @@ function extractSingleMessageItems(sourceText, messageId = 'MSG-001') {
     { key: 'checkout', regex: /\bcheckout\b/i, label: 'Checkout' },
     { key: 'cart', regex: /\b(?:shopping )?cart\b/i, label: 'Shopping cart' },
     { key: 'booking', regex: /\bbooking(?: system| calendar)?\b/i, label: 'Booking system' },
-    { key: 'login', regex: /\blogin\b|\bauthentication\b|\buser accounts?\b/i, label: 'User authentication' },
+    { key: 'login', regex: /\b(?:register|registration|sign[- ]?up|log ?in|authentication|user accounts?)\b/i, label: 'User registration & authentication' },
+    { key: 'borrow return', regex: /\b(?:borrow(?:\s+or|\s+and)?\s+return\s+books?|borrow\s+books?|return\s+books?)\b/i, label: 'Book borrowing and return' },
+    { key: 'book management', regex: /\b(?:manage\s+(?:books?|inventory|catalog|records)|track\s+issued\s+books?)\b/i, label: 'Librarian book & issued-record management' },
+    { key: 'late fine calculation', regex: /\b(?:calculate\s+late\s+(?:return\s+)?fines?(?:\s+automatically)?|late\s+fine\s+of\s+(?:₹|rs\.?|inr|\$)\s*\d+[^.,;\n]*)\b/i, label: 'Automated late fine calculation' },
+    { key: 'borrowing period', regex: /\b(?:borrowing|loan|hold(?:ing)?|collection)\s+period\s+(?:should\s+be|is|of)\s+\d+\s+(?:days?|weeks?)\b/i, label: 'Borrowing period policy' },
+    { key: 'notifications', regex: /\b(?:receive\s+notifications?|notifications?|alerts?)\b/i, label: 'Reservation availability notifications' },
     { key: 'blog', regex: /\bblog\b/i, label: 'Blog' },
-    { key: 'search', regex: /\bsearch\b/i, label: 'Search' },
+    { key: 'search', regex: /\bsearch(?:\s+[a-z]+)?\b/i, label: 'Search' },
     { key: 'dashboard', regex: /\bdashboard\b/i, label: 'Dashboard' },
     { key: 'catalog', regex: /\bproduct catalog\b|\bcatalog\b/i, label: 'Product catalog' },
     { key: 'admin panel', regex: /\badmin panel\b/i, label: 'Admin panel' },
@@ -650,20 +672,54 @@ function extractSingleMessageItems(sourceText, messageId = 'MSG-001') {
     });
   }
 
-  const concreteDateMatch = sourceText.match(
-    /\b(?:by\s+)?(?:\d{1,2}[\/-]\d{1,2}(?:[\/-]\d{2,4})?|\d{4}-\d{2}-\d{2}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}(?:,?\s*\d{4})?|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|\d+\s+(?:days?|weeks?))\b/i
+  const undecidedTimelineSentence = sentences.find((s) =>
+    /\b(?:delivery\s+(?:deadline|date|timeline)|launch\s+date|target\s+date|project\s+deadline|deadline|timeline)\b[^.!?\n]*\b(?:not\s+(?:been\s+)?decided|undecided|not\s+finalized|not\s+set|to\s+be\s+decided|tbd|pending)\b/i.test(
+      s
+    )
   );
-  if (concreteDateMatch) {
+
+  let resolvedConcreteDate = null;
+  if (!undecidedTimelineSentence) {
+    const durationPattern =
+      /\b(?:by\s+)?(?:\d{1,2}[\/-]\d{1,2}(?:[\/-]\d{2,4})?|\d{4}-\d{2}-\d{2}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}(?:,?\s*\d{4})?|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|\d+\s+(?:days?|weeks?))\b/gi;
+    for (const s of sentences) {
+      const m = s.match(durationPattern);
+      if (!m) continue;
+      const isPolicyDurationSentence =
+        /\b(?:borrowing|loan|hold(?:ing)?|collection|return|grace|trial|fine|late)\b/i.test(s) &&
+        !/\b(?:launch|delivery|deadline|milestone|timeline|complete|go[- ]live)\b/i.test(s);
+      if (isPolicyDurationSentence && /^\d+\s+(?:days?|weeks?)$/i.test(m[0].trim())) {
+        continue;
+      }
+      resolvedConcreteDate = m[0].trim();
+      break;
+    }
+  }
+
+  if (undecidedTimelineSentence) {
+    items.push({
+      key: 'timeline:undecided',
+      dimension: 'timeline',
+      status: 'unclear',
+      changeType: 'unclear',
+      title: 'Delivery deadline not decided yet',
+      detail: 'Client explicitly noted that the delivery deadline has not been decided yet.',
+      quote: undecidedTimelineSentence,
+      sourceMessageId: messageId,
+      evidence: [{ messageId, quote: undecidedTimelineSentence }],
+      negated: false,
+    });
+  } else if (resolvedConcreteDate) {
     items.push({
       key: `timeline:date`,
       dimension: 'timeline',
       status: 'confirmed',
       changeType: 'confirmed',
-      title: `Target timeline: ${concreteDateMatch[0].trim()}`,
+      title: `Target timeline: ${resolvedConcreteDate}`,
       detail: 'Explicit timeframe stated in request.',
-      quote: concreteDateMatch[0].trim(),
+      quote: resolvedConcreteDate,
       sourceMessageId: messageId,
-      evidence: [{ messageId, quote: concreteDateMatch[0].trim() }],
+      evidence: [{ messageId, quote: resolvedConcreteDate }],
       negated: false,
     });
   } else {
@@ -684,38 +740,74 @@ function extractSingleMessageItems(sourceText, messageId = 'MSG-001') {
     }
   }
 
-  const budgetMatch = sourceText.match(
-    /(?:budget(?:\s+is|\s+of)?\s*)?(?:\$|usd\s*|₹|inr\s*|€|£)\s*\d[\d,]*(?:\s*-\s*(?:\$|₹|€|£)?\s*\d[\d,]*)?/i
-  );
-  if (budgetMatch) {
+  const currencyRegex =
+    /(?:budget(?:\s+(?:is|of|around|approx(?:imately)?))?\s*)?(?:[$₹€£]|usd\s*|inr\s*|rs\.?\s*)\s*\d[\d,]*(?:\s*-\s*(?:[$₹€£]|usd\s*|inr\s*|rs\.?\s*)?\s*\d[\d,]*)?/gi;
+  let bestBudgetQuote = null;
+  for (const s of sentences) {
+    const matches = [...s.matchAll(currencyRegex)];
+    for (const cm of matches) {
+      const candidate = cm[0].trim();
+      const tail = s.slice(cm.index + cm[0].length, cm.index + cm[0].length + 20);
+      const isPerUnitFine =
+        /^\s*(?:per\s+day|a\s+day|\/\s*day|daily|per\s+hour|\/\s*hr|per\s+week|\/\s*week)/i.test(tail) ||
+        (/\b(?:fine|penalty|fee)\b/i.test(s) && !/\bbudget\b/i.test(s));
+      if (isPerUnitFine) continue;
+      if (!bestBudgetQuote || /\bbudget\b/i.test(s)) {
+        bestBudgetQuote = candidate;
+        if (/\bbudget\b/i.test(s)) break;
+      }
+    }
+    if (bestBudgetQuote && /\bbudget\b/i.test(s)) break;
+  }
+
+  if (bestBudgetQuote) {
+    const cleanBudgetValue =
+      bestBudgetQuote.replace(/^(?:budget|price|cost)\s*(?:is|of|:)?\s*/i, '').trim() ||
+      bestBudgetQuote;
     items.push({
       key: 'budget:amount',
       dimension: 'budget',
       status: 'confirmed',
       changeType: 'confirmed',
-      title: `Stated budget: ${budgetMatch[0].trim()}`,
+      title: `Stated budget: ${cleanBudgetValue}`,
       detail: 'Budget figure provided in request.',
-      quote: budgetMatch[0].trim(),
+      quote: bestBudgetQuote,
       sourceMessageId: messageId,
-      evidence: [{ messageId, quote: budgetMatch[0].trim() }],
+      evidence: [{ messageId, quote: bestBudgetQuote }],
       negated: false,
     });
   }
 
-  const techMatch = sourceText.match(
-    /\b(?:react|next\.?js|wordpress|shopify|webflow|wix|squarespace|node\.?js|tailwind|firebase|supabase)\b/i
-  );
-  if (techMatch) {
+  const techRegex =
+    /\b(?:react(?:\.?js)?|next\.?js|spring\s*boot|postgresql|postgres|mysql|mongodb|express(?:\.?js)?|node\.?js|angular|vue(?:\.?js)?|django|flask|fastapi|laravel|wordpress|shopify|webflow|wix|squarespace|tailwind(?:\s*css)?|firebase|supabase|typescript|python|java|redis|docker)\b/gi;
+  const techMatches = [];
+  const seenTech = new Set();
+  for (const tm of sourceText.matchAll(techRegex)) {
+    const val = tm[0].trim();
+    const norm = val.toLowerCase();
+    if (!seenTech.has(norm)) {
+      seenTech.add(norm);
+      techMatches.push(val);
+    }
+  }
+  if (techMatches.length > 0) {
+    const techSentence =
+      sentences.find((s) => techMatches.some((t) => s.toLowerCase().includes(t.toLowerCase()))) ||
+      techMatches.join(', ');
+    const exactQuote = techSentence.length <= 160 ? techSentence : techMatches[0];
     items.push({
-      key: `technology:${techMatch[0].trim().toLowerCase()}`,
+      key: `technology:${techMatches.map((t) => t.toLowerCase()).join('+')}`,
       dimension: 'technology',
       status: 'confirmed',
       changeType: 'confirmed',
-      title: `Technology preference: ${techMatch[0].trim()}`,
-      detail: 'Platform or tool explicitly named.',
-      quote: techMatch[0].trim(),
+      title:
+        techMatches.length > 1
+          ? `Technology stack: ${techMatches.join(', ')}`
+          : `Technology preference: ${techMatches[0]}`,
+      detail: 'Platform or tech stack explicitly named.',
+      quote: exactQuote,
       sourceMessageId: messageId,
-      evidence: [{ messageId, quote: techMatch[0].trim() }],
+      evidence: [{ messageId, quote: exactQuote }],
       negated: false,
     });
   }
